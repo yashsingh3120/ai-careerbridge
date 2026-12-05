@@ -114,6 +114,14 @@ class StudentProfile(models.Model):
         default=AcademicVerificationStatus.PENDING,
         db_index=True,
     )
+    academic_verified_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="verified_student_profiles",
+    )
+    academic_verified_at = models.DateTimeField(null=True, blank=True)
     requested_roll_number = models.CharField(max_length=40, blank=True, default="")
     requested_department = models.CharField(max_length=80, blank=True, default="")
     requested_graduation_year = models.PositiveIntegerField(null=True, blank=True)

@@ -3,16 +3,6 @@
 from django.db import migrations, models
 
 
-def mark_existing_students_verified(apps, schema_editor):
-    StudentProfile = apps.get_model("accounts", "StudentProfile")
-    StudentProfile.objects.exclude(roll_number__startswith="PENDING-").exclude(
-        department=""
-    ).filter(graduation_year__gt=0).update(
-        is_academic_verified=True,
-        academic_verification_status="VERIFIED",
-    )
-
-
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -54,9 +44,5 @@ class Migration(migrations.Migration):
             model_name='studentprofile',
             name='graduation_year',
             field=models.PositiveIntegerField(default=0),
-        ),
-        migrations.RunPython(
-            mark_existing_students_verified,
-            migrations.RunPython.noop,
         ),
     ]

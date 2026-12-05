@@ -20,7 +20,7 @@ import { useAuth } from '@/context/AuthContext';
 import type { Company, Job, Resume, Skill } from '@/types';
 
 export function JobsPage() {
-  const { user, recruiterProfile } = useAuth();
+  const { user, studentProfile, recruiterProfile } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
   const isStudent = user?.role === 'STUDENT';
@@ -157,6 +157,14 @@ export function JobsPage() {
           />
         )}
       </HStack>
+
+      {isStudent && studentProfile && !studentProfile.is_academic_verified && (
+        <Banner
+          status="warning"
+          title="Pending Verification — Placement Cell Review Required"
+          description="Your academic records (department, roll number, graduation year, CGPA) must be verified by the Placement Cell before you are eligible to apply for campus jobs."
+        />
+      )}
 
       <Card padding={4}>
         <Grid columns={{ minWidth: 220, max: 2, repeat: 'fit' }} gap={4}>

@@ -246,6 +246,8 @@ class Command(BaseCommand):
                     "twelfth_percentage": Decimal("86.00"),
                     "is_academic_verified": True,
                     "academic_verification_status": StudentProfile.AcademicVerificationStatus.VERIFIED,
+                    "academic_verified_by": officer_user,
+                    "academic_verified_at": now,
                     "headline": f"Final Year {dept} Candidate | {goal}",
                     "career_goal": goal,
                     "bio": f"Passionate {dept} student specializing in {', '.join(sk_list[:4])}.",
@@ -255,7 +257,16 @@ class Command(BaseCommand):
             if not created_sp and not sp.is_academic_verified:
                 sp.is_academic_verified = True
                 sp.academic_verification_status = StudentProfile.AcademicVerificationStatus.VERIFIED
-                sp.save(update_fields=["is_academic_verified", "academic_verification_status"])
+                sp.academic_verified_by = officer_user
+                sp.academic_verified_at = now
+                sp.save(
+                    update_fields=[
+                        "is_academic_verified",
+                        "academic_verification_status",
+                        "academic_verified_by",
+                        "academic_verified_at",
+                    ]
+                )
             for idx, sname in enumerate(sk_list):
                 if sname in skills:
                     StudentSkill.objects.get_or_create(
@@ -462,27 +473,27 @@ class Command(BaseCommand):
             },
         )
 
-        interview1, _ = Interview.objects.get_or_create(
+        interview1 = Interview.objects.filter(
+            application=app1, round_type=Interview.RoundType.TECHNICAL_1
+        ).first() or Interview.objects.create(
             application=app1,
             round_type=Interview.RoundType.TECHNICAL_1,
-            defaults={
-                "scheduled_at": now + timedelta(days=2, hours=3),
-                "duration_minutes": 45,
-                "meeting_link_or_venue": "https://meet.google.com/careerbridge-tech1",
-                "interviewer_name": "Siddharth Rao (Staff Engineer)",
-                "status": Interview.Status.SCHEDULED,
-            },
+            scheduled_at=now + timedelta(days=2, hours=3),
+            duration_minutes=45,
+            meeting_link_or_venue="https://meet.google.com/careerbridge-tech1",
+            interviewer_name="Siddharth Rao (Staff Engineer)",
+            status=Interview.Status.SCHEDULED,
         )
-        interview_done, _ = Interview.objects.get_or_create(
+        interview_done = Interview.objects.filter(
+            application=app_ananya, round_type=Interview.RoundType.TECHNICAL_1
+        ).first() or Interview.objects.create(
             application=app_ananya,
             round_type=Interview.RoundType.TECHNICAL_1,
-            defaults={
-                "scheduled_at": now - timedelta(days=5),
-                "duration_minutes": 60,
-                "meeting_link_or_venue": "Room 204, Placement Cell",
-                "interviewer_name": "Deepika Krishnan",
-                "status": Interview.Status.COMPLETED,
-            },
+            scheduled_at=now - timedelta(days=5),
+            duration_minutes=60,
+            meeting_link_or_venue="Room 204, Placement Cell",
+            interviewer_name="Deepika Krishnan",
+            status=Interview.Status.COMPLETED,
         )
         InterviewResult.objects.get_or_create(
             interview=interview_done,

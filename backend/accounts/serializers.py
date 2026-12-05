@@ -3,6 +3,7 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -129,6 +130,8 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "twelfth_percentage",
             "is_academic_verified",
             "academic_verification_status",
+            "academic_verified_by",
+            "academic_verified_at",
             "requested_roll_number",
             "requested_department",
             "requested_graduation_year",
@@ -149,6 +152,8 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "user",
+            "academic_verified_by",
+            "academic_verified_at",
             "requested_roll_number",
             "requested_department",
             "requested_graduation_year",
@@ -198,6 +203,27 @@ class StudentProfileSerializer(serializers.ModelSerializer):
         last_name = validated_data.pop("last_name", None)
         phone = validated_data.pop("phone", None)
 
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if (
+            actor
+            and actor.is_authenticated
+            and (actor.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or actor.is_superuser)
+        ):
+            new_verified = validated_data.get("is_academic_verified")
+            new_status = validated_data.get("academic_verification_status")
+            if new_verified is True or new_status == StudentProfile.AcademicVerificationStatus.VERIFIED:
+                validated_data["academic_verified_by"] = actor
+                validated_data["academic_verified_at"] = timezone.now()
+            elif new_verified is False or (
+                new_status in (
+                    StudentProfile.AcademicVerificationStatus.PENDING,
+                    StudentProfile.AcademicVerificationStatus.REJECTED,
+                )
+            ):
+                validated_data["academic_verified_by"] = None
+                validated_data["academic_verified_at"] = None
+
         user_changed = False
         if first_name is not None:
             instance.user.first_name = first_name
@@ -230,6 +256,8 @@ class StudentSelfProfileSerializer(StudentProfileSerializer):
             "twelfth_percentage",
             "is_academic_verified",
             "academic_verification_status",
+            "academic_verified_by",
+            "academic_verified_at",
             "requested_roll_number",
             "requested_department",
             "requested_graduation_year",

@@ -342,7 +342,9 @@ class StudentProfileViewSet(viewsets.ModelViewSet):
         if "academic_verification_status" not in payload and "is_academic_verified" not in payload:
             payload["academic_verification_status"] = StudentProfile.AcademicVerificationStatus.VERIFIED
             payload["is_academic_verified"] = True
-        serializer = StudentProfileSerializer(profile, data=payload, partial=True)
+        serializer = StudentProfileSerializer(
+            profile, data=payload, partial=True, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         updated = serializer.save()
 

@@ -3,6 +3,7 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
+from django.test import TransactionTestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -866,3 +867,217 @@ class CareerBridgeSecurityTests(APITestCase):
             format="json",
         )
         self.assertEqual(apply_ok.status_code, status.HTTP_201_CREATED)
+
+
+class MigrationAcademicVerificationTests(TransactionTestCase):
+    """Verify migration 0003/0004 behavior for legacy, incomplete, verified, and new students."""
+
+    def test_legacy_migration_keeps_self_reported_records_pending_and_preserves_verified(self):
+        from decimal import Decimal
+        from django.contrib.auth.hashers import make_password
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+
+        executor = MigrationExecutor(connection)
+        leaf_targets = executor.loader.graph.leaf_nodes()
+
+        # Roll back accounts app to 0002_initial (pre-verification schema)
+        executor.migrate([("accounts", "0002_initial")])
+        old_apps = executor.loader.project_state([("accounts", "0002_initial")]).apps
+        OldUser = old_apps.get_model("accounts", "User")
+        OldStudentProfile = old_apps.get_model("accounts", "StudentProfile")
+
+        # 1. Legacy student with self-reported department, roll_number, graduation_year, cgpa
+        u_legacy = OldUser.objects.create(
+            username="legacy_self_reported",
+            email="legacy.self@careerbridge.edu",
+            password=make_password("LegacyPass!123"),
+            first_name="Legacy",
+            last_name="Student",
+            role="STUDENT",
+            is_active=True,
+        )
+        OldStudentProfile.objects.create(
+            user_id=u_legacy.id,
+            roll_number="MCA2026-LEGACY",
+            department="MCA",
+            graduation_year=2026,
+            cgpa=Decimal("8.90"),
+            backlogs=0,
+        )
+
+        # 2. Legacy student with incomplete academic data
+        u_incomplete = OldUser.objects.create(
+            username="legacy_incomplete",
+            email="legacy.incomplete@careerbridge.edu",
+            password=make_password("LegacyPass!123"),
+            first_name="Incomplete",
+            last_name="Student",
+            role="STUDENT",
+            is_active=True,
+        )
+        OldStudentProfile.objects.create(
+            user_id=u_incomplete.id,
+            roll_number="LEGACY-TMP-1",
+            department="",
+            graduation_year=0,
+            cgpa=Decimal("0.00"),
+            backlogs=0,
+        )
+
+        # Migrate forward to 0003 -> legacy records must stay PENDING (never auto-verified)
+        executor = MigrationExecutor(connection)
+        executor.migrate(
+            [("accounts", "0003_studentprofile_academic_verification_status_and_more")]
+        )
+        apps_0003 = executor.loader.project_state(
+            [("accounts", "0003_studentprofile_academic_verification_status_and_more")]
+        ).apps
+        SP0003 = apps_0003.get_model("accounts", "StudentProfile")
+        User0003 = apps_0003.get_model("accounts", "User")
+
+        sp_legacy_3 = SP0003.objects.get(user_id=u_legacy.id)
+        sp_incomp_3 = SP0003.objects.get(user_id=u_incomplete.id)
+        self.assertFalse(sp_legacy_3.is_academic_verified)
+        self.assertEqual(sp_legacy_3.academic_verification_status, "PENDING")
+        self.assertFalse(sp_incomp_3.is_academic_verified)
+        self.assertEqual(sp_incomp_3.academic_verification_status, "PENDING")
+
+        # 3. Explicitly verified institutional record created after 0003 must NOT be overwritten by 0004
+        u_verified = User0003.objects.create(
+            username="explicitly_verified_stu",
+            email="verified.stu@careerbridge.edu",
+            password=make_password("LegacyPass!123"),
+            first_name="Verified",
+            last_name="Scholar",
+            role="STUDENT",
+            is_active=True,
+        )
+        SP0003.objects.create(
+            user_id=u_verified.id,
+            roll_number="MCA2026-VER01",
+            department="MCA",
+            graduation_year=2026,
+            cgpa=Decimal("9.00"),
+            backlogs=0,
+            is_academic_verified=True,
+            academic_verification_status="VERIFIED",
+        )
+
+        # Migrate forward to 0004 (leaf nodes)
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaf_targets)
+
+        from accounts.models import StudentProfile
+
+        sp_legacy_final = StudentProfile.objects.get(user_id=u_legacy.id)
+        sp_incomp_final = StudentProfile.objects.get(user_id=u_incomplete.id)
+        sp_verified_final = StudentProfile.objects.get(user_id=u_verified.id)
+
+        self.assertFalse(sp_legacy_final.is_academic_verified)
+        self.assertEqual(
+            sp_legacy_final.academic_verification_status,
+            StudentProfile.AcademicVerificationStatus.PENDING,
+        )
+        self.assertFalse(sp_incomp_final.is_academic_verified)
+        self.assertEqual(
+            sp_incomp_final.academic_verification_status,
+            StudentProfile.AcademicVerificationStatus.PENDING,
+        )
+        # Explicitly verified institutional record remains VERIFIED
+        self.assertTrue(sp_verified_final.is_academic_verified)
+        self.assertEqual(
+            sp_verified_final.academic_verification_status,
+            StudentProfile.AcademicVerificationStatus.VERIFIED,
+        )
+
+        # Confirm seed_demo marks demo records explicitly verified with audit metadata
+        call_command("seed_demo")
+        aarav = StudentProfile.objects.get(roll_number="MCA2026-001")
+        self.assertTrue(aarav.is_academic_verified)
+        self.assertIsNotNone(aarav.academic_verified_by)
+        self.assertIsNotNone(aarav.academic_verified_at)
+
+        # Confirm unverified legacy student (even with legacy department="MCA", cgpa=8.90) is ineligible
+        client = APIClient()
+        login_legacy = client.post(
+            reverse("auth-login"),
+            {"identifier": "legacy.self@careerbridge.edu", "password": "LegacyPass!123"},
+            format="json",
+        )
+        self.assertEqual(login_legacy.status_code, status.HTTP_200_OK)
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {login_legacy.data['access']}")
+
+        tcs_job = Job.objects.get(company__name="TCS Digital")
+        elig_legacy = client.get(reverse("job-check-eligibility", args=[tcs_job.id]))
+        self.assertFalse(elig_legacy.data["is_eligible"])
+        self.assertEqual(
+            client.post(
+                reverse("application-list"),
+                {"job": tcs_job.id, "cover_note": "Legacy unverified apply"},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Confirm unverified incomplete legacy student is also ineligible
+        login_incomp = client.post(
+            reverse("auth-login"),
+            {"identifier": "legacy.incomplete@careerbridge.edu", "password": "LegacyPass!123"},
+            format="json",
+        )
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {login_incomp.data['access']}")
+        self.assertFalse(
+            client.get(reverse("job-check-eligibility", args=[tcs_job.id])).data["is_eligible"]
+        )
+
+        # Confirm explicitly verified institutional student IS eligible and can apply
+        login_ver = client.post(
+            reverse("auth-login"),
+            {"identifier": "verified.stu@careerbridge.edu", "password": "LegacyPass!123"},
+            format="json",
+        )
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {login_ver.data['access']}")
+        self.assertTrue(
+            client.get(reverse("job-check-eligibility", args=[tcs_job.id])).data["is_eligible"]
+        )
+        self.assertEqual(
+            client.post(
+                reverse("application-list"),
+                {"job": tcs_job.id, "cover_note": "Verified scholar apply"},
+                format="json",
+            ).status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        # Confirm newly registered student starts PENDING and ineligible
+        reg_new = client.post(
+            reverse("auth-register"),
+            {
+                "username": "brand_new_student",
+                "email": "brand.new@careerbridge.edu",
+                "password": "LegacyPass!123",
+                "first_name": "New",
+                "last_name": "Applicant",
+                "role": User.Role.STUDENT,
+                "department": "MCA",
+                "graduation_year": 2026,
+                "roll_number": "MCA2026-NEW99",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_new.status_code, status.HTTP_201_CREATED)
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {reg_new.data['access']}")
+        self.assertFalse(
+            client.get(reverse("job-check-eligibility", args=[tcs_job.id])).data["is_eligible"]
+        )
+        self.assertEqual(
+            client.post(
+                reverse("application-list"),
+                {"job": tcs_job.id, "cover_note": "New unverified apply"},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
