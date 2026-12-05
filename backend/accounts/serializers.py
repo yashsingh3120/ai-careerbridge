@@ -127,6 +127,11 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "backlogs",
             "tenth_percentage",
             "twelfth_percentage",
+            "is_academic_verified",
+            "academic_verification_status",
+            "requested_roll_number",
+            "requested_department",
+            "requested_graduation_year",
             "headline",
             "career_goal",
             "bio",
@@ -141,7 +146,52 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "user", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "user",
+            "requested_roll_number",
+            "requested_department",
+            "requested_graduation_year",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate(self, attrs: dict) -> dict:
+        if self.instance is not None:
+            target_status = attrs.get(
+                "academic_verification_status",
+                self.instance.academic_verification_status,
+            )
+            target_flag = attrs.get("is_academic_verified", self.instance.is_academic_verified)
+
+            if "academic_verification_status" in attrs and "is_academic_verified" not in attrs:
+                target_flag = target_status == StudentProfile.AcademicVerificationStatus.VERIFIED
+                attrs["is_academic_verified"] = target_flag
+            elif "is_academic_verified" in attrs and "academic_verification_status" not in attrs:
+                target_status = (
+                    StudentProfile.AcademicVerificationStatus.VERIFIED
+                    if target_flag
+                    else StudentProfile.AcademicVerificationStatus.PENDING
+                )
+                attrs["academic_verification_status"] = target_status
+
+            if target_flag or target_status == StudentProfile.AcademicVerificationStatus.VERIFIED:
+                dept = (attrs.get("department", self.instance.department) or "").strip()
+                roll = (attrs.get("roll_number", self.instance.roll_number) or "").strip()
+                grad_year = attrs.get("graduation_year", self.instance.graduation_year)
+                if not dept:
+                    raise serializers.ValidationError(
+                        {"department": "Verified department is required before approving academic records."}
+                    )
+                if not roll or roll.upper().startswith("PENDING-"):
+                    raise serializers.ValidationError(
+                        {"roll_number": "Verified institutional roll number is required."}
+                    )
+                if not grad_year or grad_year < 2000:
+                    raise serializers.ValidationError(
+                        {"graduation_year": "Valid graduation year is required before approving academic records."}
+                    )
+        return attrs
 
     def update(self, instance: StudentProfile, validated_data: dict) -> StudentProfile:
         first_name = validated_data.pop("first_name", None)
@@ -178,6 +228,11 @@ class StudentSelfProfileSerializer(StudentProfileSerializer):
             "backlogs",
             "tenth_percentage",
             "twelfth_percentage",
+            "is_academic_verified",
+            "academic_verification_status",
+            "requested_roll_number",
+            "requested_department",
+            "requested_graduation_year",
             "placement_status",
             "created_at",
             "updated_at",
@@ -247,10 +302,13 @@ class RegisterSerializer(serializers.Serializer):
         default=User.Role.STUDENT,
     )
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
-    # Student optional fields (academic eligibility metrics stay institution-verified)
-    roll_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
-    department = serializers.CharField(max_length=80, required=False, default="MCA")
-    graduation_year = serializers.IntegerField(required=False, default=2026)
+    # Student requested academic fields (unverified until Placement Officer / Super Admin approves)
+    requested_roll_number = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    requested_department = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    requested_graduation_year = serializers.IntegerField(required=False, allow_null=True, default=None)
+    roll_number = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    department = serializers.CharField(max_length=80, required=False, allow_blank=True, default="")
+    graduation_year = serializers.IntegerField(required=False, allow_null=True, default=None)
     # Recruiter optional fields
     designation = serializers.CharField(max_length=120, required=False, default="Recruiter")
     company_id = serializers.IntegerField(required=False, allow_null=True)
@@ -299,13 +357,31 @@ class RegisterSerializer(serializers.Serializer):
             is_active=is_active,
         )
         if role == User.Role.STUDENT:
-            roll = validated_data.get("roll_number") or f"MCA-{user.id:04d}"
+            req_roll = (
+                validated_data.get("requested_roll_number")
+                or validated_data.get("roll_number")
+                or ""
+            ).strip()
+            req_dept = (
+                validated_data.get("requested_department")
+                or validated_data.get("department")
+                or ""
+            ).strip()
+            req_grad_year = (
+                validated_data.get("requested_graduation_year")
+                or validated_data.get("graduation_year")
+            )
             StudentProfile.objects.create(
                 user=user,
-                roll_number=roll,
-                department=validated_data.get("department", "MCA"),
-                graduation_year=validated_data.get("graduation_year", 2026),
+                roll_number=f"PENDING-{user.id:05d}",
+                department="",
+                graduation_year=0,
                 cgpa=0.00,
+                is_academic_verified=False,
+                academic_verification_status=StudentProfile.AcademicVerificationStatus.PENDING,
+                requested_roll_number=req_roll,
+                requested_department=req_dept,
+                requested_graduation_year=req_grad_year,
             )
         elif role == User.Role.RECRUITER:
             RecruiterProfile.objects.create(

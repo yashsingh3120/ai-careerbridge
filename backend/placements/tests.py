@@ -732,3 +732,137 @@ class CareerBridgeSecurityTests(APITestCase):
             self.client.get(f"{reverse('reports-student-pdf')}?student_id={ananya.id}").status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_registration_academic_data_untrusted_until_officer_verifies(self):
+        from decimal import Decimal
+        from accounts.models import StudentProfile
+
+        # 1. Student registers with fake MCA department, graduation year, roll number, and CGPA
+        reg_resp = self.client.post(
+            reverse("auth-register"),
+            {
+                "username": "fake_dept_student",
+                "email": "fakedept@careerbridge.edu",
+                "password": "StrongPassword!99",
+                "first_name": "Karan",
+                "last_name": "Verma",
+                "role": User.Role.STUDENT,
+                "department": "MCA",
+                "graduation_year": 2026,
+                "roll_number": "MCA2026-FAKE",
+                "cgpa": "9.85",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
+        token = reg_resp.data["access"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        profile = StudentProfile.objects.get(user__username="fake_dept_student")
+        # Verified institutional fields must NOT trust registration inputs
+        self.assertFalse(profile.is_academic_verified)
+        self.assertEqual(
+            profile.academic_verification_status,
+            StudentProfile.AcademicVerificationStatus.PENDING,
+        )
+        self.assertEqual(profile.department, "")
+        self.assertEqual(profile.graduation_year, 0)
+        self.assertEqual(profile.cgpa, Decimal("0.00"))
+        self.assertTrue(profile.roll_number.startswith("PENDING-"))
+        # Requested fields preserve student input for officer review
+        self.assertEqual(profile.requested_department, "MCA")
+        self.assertEqual(profile.requested_graduation_year, 2026)
+        self.assertEqual(profile.requested_roll_number, "MCA2026-FAKE")
+
+        # 2. Unverified student cannot satisfy department-based job eligibility or apply
+        tcs_job = Job.objects.get(company__name="TCS Digital")
+        elig_resp = self.client.get(reverse("job-check-eligibility", args=[tcs_job.id]))
+        self.assertEqual(elig_resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(elig_resp.data["is_eligible"])
+
+        apply_resp = self.client.post(
+            reverse("application-list"),
+            {"job": tcs_job.id, "cover_note": "Attempting unverified apply"},
+            format="json",
+        )
+        self.assertEqual(apply_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Student cannot self-approve academic verification via any endpoint
+        self.client.patch(
+            reverse("student-profile-me"),
+            {
+                "is_academic_verified": True,
+                "academic_verification_status": StudentProfile.AcademicVerificationStatus.VERIFIED,
+                "department": "MCA",
+                "graduation_year": 2026,
+                "roll_number": "MCA2026-FAKE",
+            },
+            format="json",
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("student-profile-verify-academic", args=[profile.id]),
+                {"department": "MCA"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        profile.refresh_from_db()
+        self.assertFalse(profile.is_academic_verified)
+        self.assertEqual(profile.department, "")
+
+        # 4. Placement Officer cannot verify without valid official department/roll/year
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        bad_verify = self.client.post(
+            reverse("student-profile-verify-academic", args=[profile.id]),
+            {"is_academic_verified": True, "academic_verification_status": "VERIFIED"},
+            format="json",
+        )
+        self.assertEqual(bad_verify.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 5. Placement Officer verifies student's true department (e.g., CIVIL -> ineligible for MCA/CSE/IT)
+        verify_civil = self.client.post(
+            reverse("student-profile-verify-academic", args=[profile.id]),
+            {
+                "roll_number": "CIV2026-011",
+                "department": "CIVIL",
+                "graduation_year": 2026,
+                "cgpa": "8.40",
+                "backlogs": 0,
+            },
+            format="json",
+        )
+        self.assertEqual(verify_civil.status_code, status.HTTP_200_OK)
+        profile.refresh_from_db()
+        self.assertTrue(profile.is_academic_verified)
+        self.assertEqual(profile.department, "CIVIL")
+
+        # Still ineligible for MCA/CSE/IT job because verified department is CIVIL
+        self._auth_as("fakedept@careerbridge.edu", "StrongPassword!99")
+        elig_civil = self.client.get(reverse("job-check-eligibility", args=[tcs_job.id]))
+        self.assertFalse(elig_civil.data["is_eligible"])
+
+        # 6. Once Placement Officer verifies department as MCA -> student becomes eligible and can apply
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        verify_mca = self.client.post(
+            reverse("student-profile-verify-academic", args=[profile.id]),
+            {
+                "roll_number": "MCA2026-088",
+                "department": "MCA",
+                "graduation_year": 2026,
+                "cgpa": "8.40",
+                "backlogs": 0,
+            },
+            format="json",
+        )
+        self.assertEqual(verify_mca.status_code, status.HTTP_200_OK)
+
+        self._auth_as("fakedept@careerbridge.edu", "StrongPassword!99")
+        elig_mca = self.client.get(reverse("job-check-eligibility", args=[tcs_job.id]))
+        self.assertTrue(elig_mca.data["is_eligible"])
+        apply_ok = self.client.post(
+            reverse("application-list"),
+            {"job": tcs_job.id, "cover_note": "Verified MCA candidate"},
+            format="json",
+        )
+        self.assertEqual(apply_ok.status_code, status.HTTP_201_CREATED)

@@ -164,10 +164,47 @@ export function ResumeSkillsPage() {
       <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={5}>
         <Card padding={5}>
           <VStack gap={4}>
-            <Heading level={4}>Academic &amp; Career Profile</Heading>
-            <TextInput label="Headline" value={headline} onChange={setHeadline} />
+            <HStack hAlign="between" vAlign="center">
+              <Heading level={4}>Academic &amp; Career Profile</Heading>
+              {studentProfile && (
+                <Token
+                  label={
+                    studentProfile.is_academic_verified
+                      ? 'Academic Verified'
+                      : `Academic: ${studentProfile.academic_verification_status}`
+                  }
+                  size="sm"
+                />
+              )}
+            </HStack>
+            {studentProfile && !studentProfile.is_academic_verified && (
+              <Banner
+                status="warning"
+                title="Pending Placement Cell Verification"
+                description={`Submitted request — Roll: ${studentProfile.requested_roll_number || 'None'}, Dept: ${studentProfile.requested_department || 'None'}, Grad Year: ${studentProfile.requested_graduation_year ?? 'None'}. Eligibility stays locked until verified by an officer.`}
+              />
+            )}
             <Grid columns={2} gap={3}>
-              <TextInput label="Target Role" value={careerGoal} onChange={setCareerGoal} />
+              <TextInput
+                label="Verified Roll Number"
+                value={studentProfile?.roll_number ?? 'PENDING'}
+                onChange={() => {}}
+                isReadOnly
+              />
+              <TextInput
+                label="Verified Department"
+                value={studentProfile?.department || 'Pending Verification'}
+                onChange={() => {}}
+                isReadOnly
+              />
+            </Grid>
+            <Grid columns={2} gap={3}>
+              <NumberInput
+                label="Verified Graduation Year"
+                value={studentProfile?.graduation_year ?? 0}
+                onChange={() => {}}
+                isReadOnly
+              />
               <NumberInput
                 label="CGPA (Verified by Placement Cell)"
                 value={cgpa}
@@ -178,6 +215,8 @@ export function ResumeSkillsPage() {
                 isReadOnly
               />
             </Grid>
+            <TextInput label="Headline" value={headline} onChange={setHeadline} />
+            <TextInput label="Target Role" value={careerGoal} onChange={setCareerGoal} />
             <TextArea label="Bio / Summary" value={bio} onChange={setBio} rows={3} />
             <Button
               label="Save Profile"

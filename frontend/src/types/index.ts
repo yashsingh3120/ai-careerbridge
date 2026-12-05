@@ -43,6 +43,11 @@ export type StudentProfile = {
   backlogs: number;
   tenth_percentage: string;
   twelfth_percentage: string;
+  is_academic_verified: boolean;
+  academic_verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  requested_roll_number: string;
+  requested_department: string;
+  requested_graduation_year: number | null;
   headline: string;
   career_goal: string;
   bio: string;

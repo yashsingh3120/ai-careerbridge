@@ -7,6 +7,7 @@ import { Center } from '@astryxdesign/core/Center';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
@@ -39,7 +40,8 @@ export function LoginPage() {
   const [regPassword, setRegPassword] = useState('');
   const [regRole, setRegRole] = useState<string>('STUDENT');
   const [regRoll, setRegRoll] = useState('');
-  const [regDept, setRegDept] = useState('MCA');
+  const [regDept, setRegDept] = useState('');
+  const [regGradYear, setRegGradYear] = useState<number>(2026);
 
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
@@ -99,8 +101,9 @@ export function LoginPage() {
         first_name: regFirstName,
         last_name: regLastName,
         role: regRole || 'STUDENT',
-        roll_number: regRoll,
-        department: regDept,
+        requested_roll_number: regRoll,
+        requested_department: regDept,
+        requested_graduation_year: regGradYear,
       });
       if (result.approvalPending) {
         setMode('login');
@@ -215,20 +218,37 @@ export function LoginPage() {
                     ]}
                   />
                   {regRole === 'STUDENT' && (
-                    <Grid columns={2} gap={3}>
-                      <TextInput
-                        label="Roll Number"
-                        value={regRoll}
-                        onChange={setRegRoll}
-                        placeholder="MCA2026-042"
+                    <VStack gap={3}>
+                      <Banner
+                        status="info"
+                        title="Academic Verification Required"
+                        description="Any roll number, department, or graduation year entered here is stored as a request for Placement Cell verification. Official eligibility remains pending until verified."
                       />
-                      <TextInput
-                        label="Department"
-                        value={regDept}
-                        onChange={setRegDept}
-                        placeholder="MCA"
+                      <Grid columns={2} gap={3}>
+                        <TextInput
+                          label="Requested Roll Number"
+                          value={regRoll}
+                          onChange={setRegRoll}
+                          placeholder="e.g. MCA2026-042"
+                          isOptional
+                        />
+                        <TextInput
+                          label="Requested Department"
+                          value={regDept}
+                          onChange={setRegDept}
+                          placeholder="e.g. MCA"
+                          isOptional
+                        />
+                      </Grid>
+                      <NumberInput
+                        label="Requested Graduation Year"
+                        value={regGradYear}
+                        onChange={setRegGradYear}
+                        min={2020}
+                        max={2035}
+                        isIntegerOnly
                       />
-                    </Grid>
+                    </VStack>
                   )}
                   <TextInput
                     label="Password (min 8 chars)"

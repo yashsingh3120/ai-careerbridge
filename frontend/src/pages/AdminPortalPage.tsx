@@ -3,7 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
@@ -22,6 +25,15 @@ export function AdminPortalPage() {
   const [tab, setTab] = useState('students');
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<string | null>('');
+  const [editingStudent, setEditingStudent] = useState<StudentProfile | null>(null);
+  const [verRoll, setVerRoll] = useState('');
+  const [verDept, setVerDept] = useState('');
+  const [verGradYear, setVerGradYear] = useState(2026);
+  const [verCgpa, setVerCgpa] = useState(0);
+  const [verBacklogs, setVerBacklogs] = useState(0);
+  const [verTenth, setVerTenth] = useState(0);
+  const [verTwelfth, setVerTwelfth] = useState(0);
+  const [verStatus, setVerStatus] = useState<string | null>('VERIFIED');
 
   const {
     data: students = [],
@@ -65,6 +77,48 @@ export function AdminPortalPage() {
     },
   });
 
+  const verifyStudentMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingStudent) return;
+      return api.post(`/auth/students/${editingStudent.id}/verify_academic/`, {
+        roll_number: verRoll,
+        department: verDept,
+        graduation_year: verGradYear,
+        cgpa: verCgpa,
+        backlogs: verBacklogs,
+        tenth_percentage: verTenth,
+        twelfth_percentage: verTwelfth,
+        academic_verification_status: verStatus || 'VERIFIED',
+        is_academic_verified: verStatus === 'VERIFIED',
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-students'] });
+      setEditingStudent(null);
+      toast({ body: 'Student academic records updated and verified.', uniqueID: 'stu-ver-ok' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to verify academic records.'),
+        uniqueID: 'stu-ver-err',
+      });
+    },
+  });
+
+  const openVerifyModal = (student: StudentProfile) => {
+    setEditingStudent(student);
+    const isPending = student.roll_number.startsWith('PENDING-');
+    setVerRoll(isPending ? student.requested_roll_number || '' : student.roll_number);
+    setVerDept(student.department || student.requested_department || 'MCA');
+    setVerGradYear(student.graduation_year || student.requested_graduation_year || 2026);
+    setVerCgpa(Number(student.cgpa || 0));
+    setVerBacklogs(student.backlogs || 0);
+    setVerTenth(Number(student.tenth_percentage || 0));
+    setVerTwelfth(Number(student.twelfth_percentage || 0));
+    setVerStatus(student.is_academic_verified ? 'VERIFIED' : 'VERIFIED');
+  };
+
   const studentColumns: TableColumn<StudentProfile>[] = [
     { key: 'roll_number', header: 'Roll No', width: pixel(120) },
     {
@@ -73,14 +127,42 @@ export function AdminPortalPage() {
       width: proportional(1.4),
       renderCell: row => row.user.full_name,
     },
-    { key: 'department', header: 'Dept', width: pixel(80) },
-    { key: 'cgpa', header: 'CGPA', width: pixel(80) },
-    { key: 'career_goal', header: 'Target Role', width: proportional(1.4) },
+    {
+      key: 'department',
+      header: 'Dept',
+      width: pixel(80),
+      renderCell: row => row.department || '—',
+    },
+    { key: 'cgpa', header: 'CGPA', width: pixel(75) },
+    {
+      key: 'academic_verification_status',
+      header: 'Academic',
+      width: pixel(135),
+      renderCell: row => (
+        <Token
+          label={row.is_academic_verified ? 'Verified' : row.academic_verification_status}
+          size="sm"
+        />
+      ),
+    },
     {
       key: 'placement_status',
-      header: 'Status',
-      width: pixel(130),
+      header: 'Placement',
+      width: pixel(120),
       renderCell: row => <Token label={row.placement_status} size="sm" />,
+    },
+    {
+      key: 'id',
+      header: 'Action',
+      width: pixel(120),
+      renderCell: row => (
+        <Button
+          label={row.is_academic_verified ? 'Edit' : 'Verify'}
+          size="sm"
+          variant="secondary"
+          onClick={() => openVerifyModal(row)}
+        />
+      ),
     },
   ];
 
@@ -218,6 +300,99 @@ export function AdminPortalPage() {
           )}
         </Card>
       )}
+
+      <Dialog
+        isOpen={Boolean(editingStudent)}
+        onOpenChange={open => !open && setEditingStudent(null)}
+        width={520}
+        purpose="form"
+      >
+        <DialogHeader
+          title={
+            editingStudent
+              ? `Verify Academic Record: ${editingStudent.user.full_name}`
+              : 'Verify Academic Record'
+          }
+          onOpenChange={open => !open && setEditingStudent(null)}
+        />
+        <VStack gap={3} padding={4}>
+          {editingStudent && (
+            <Text type="supporting" color="secondary">
+              Student Requested — Roll: {editingStudent.requested_roll_number || 'None'} · Dept:{' '}
+              {editingStudent.requested_department || 'None'} · Grad Year:{' '}
+              {editingStudent.requested_graduation_year ?? 'None'}
+            </Text>
+          )}
+          <Grid columns={2} gap={3}>
+            <TextInput label="Official Roll Number" value={verRoll} onChange={setVerRoll} isRequired />
+            <TextInput label="Official Department" value={verDept} onChange={setVerDept} isRequired />
+          </Grid>
+          <Grid columns={3} gap={3}>
+            <NumberInput
+              label="Graduation Year"
+              value={verGradYear}
+              onChange={setVerGradYear}
+              min={2020}
+              max={2035}
+              isIntegerOnly
+            />
+            <NumberInput
+              label="Official CGPA"
+              value={verCgpa}
+              onChange={setVerCgpa}
+              min={0}
+              max={10}
+              step={0.1}
+            />
+            <NumberInput
+              label="Backlogs"
+              value={verBacklogs}
+              onChange={setVerBacklogs}
+              min={0}
+              max={50}
+              isIntegerOnly
+            />
+          </Grid>
+          <Grid columns={3} gap={3}>
+            <NumberInput
+              label="10th %"
+              value={verTenth}
+              onChange={setVerTenth}
+              min={0}
+              max={100}
+              step={0.5}
+            />
+            <NumberInput
+              label="12th %"
+              value={verTwelfth}
+              onChange={setVerTwelfth}
+              min={0}
+              max={100}
+              step={0.5}
+            />
+            <Selector
+              label="Verification"
+              value={verStatus}
+              onChange={setVerStatus}
+              hasClear
+              options={[
+                { value: 'VERIFIED', label: 'Verified' },
+                { value: 'PENDING', label: 'Pending' },
+                { value: 'REJECTED', label: 'Needs Correction' },
+              ]}
+            />
+          </Grid>
+          <HStack hAlign="end" gap={2}>
+            <Button label="Cancel" variant="secondary" onClick={() => setEditingStudent(null)} />
+            <Button
+              label="Save & Update"
+              variant="primary"
+              isLoading={verifyStudentMutation.isPending}
+              onClick={() => verifyStudentMutation.mutate()}
+            />
+          </HStack>
+        </VStack>
+      </Dialog>
     </VStack>
   );
 }

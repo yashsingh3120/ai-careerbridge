@@ -31,8 +31,17 @@ def extract_pdf_text(file_obj) -> str:
 
 
 def check_job_eligibility(student: StudentProfile, job: Job) -> dict[str, Any]:
-    """Evaluate student academic & skill eligibility for a specific job posting."""
+    """Evaluate student academic & skill eligibility using institution-verified records."""
     reasons: list[str] = []
+
+    if (
+        not student.is_academic_verified
+        or student.academic_verification_status
+        != StudentProfile.AcademicVerificationStatus.VERIFIED
+    ):
+        reasons.append(
+            "Academic records are pending Placement Cell verification."
+        )
 
     if student.cgpa < job.min_cgpa:
         reasons.append(f"Minimum CGPA required is {job.min_cgpa} (yours: {student.cgpa}).")
@@ -42,9 +51,10 @@ def check_job_eligibility(student: StudentProfile, job: Job) -> dict[str, Any]:
 
     if job.eligible_departments:
         normalized_depts = {d.strip().upper() for d in job.eligible_departments}
-        if student.department.strip().upper() not in normalized_depts:
+        verified_dept = (student.department or "").strip().upper()
+        if not verified_dept or verified_dept not in normalized_depts:
             reasons.append(
-                f"Eligible departments: {', '.join(job.eligible_departments)} (yours: {student.department})."
+                f"Eligible departments: {', '.join(job.eligible_departments)} (verified: {student.department or 'Unverified'})."
             )
 
     if student.placement_status == StudentProfile.PlacementStatus.OPTED_OUT:

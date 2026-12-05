@@ -26,7 +26,7 @@
 ### Security & Access Controls
 - **Role-Based Access Control (RBAC)**: Strict enforcement across `SUPER_ADMIN`, `PLACEMENT_OFFICER`, `RECRUITER`, and `STUDENT`. Administrative fields (`role`, `is_active`, `is_verified`) are read-only for normal users.
 - **Recruiter Approval Gate**: Self-registered recruiters start inactive (`is_active=False`, `is_approved=False`) and cannot log in or access recruiter APIs until approved by a Placement Officer or Super Admin.
-- **Academic Record Protection**: Students cannot edit `cgpa`, `department`, `graduation_year`, `tenth_percentage`, `twelfth_percentage`, `backlogs`, `roll_number`, or `placement_status` through any API endpoint (and public student registration initializes `cgpa=0.00`); only Placement Officers and Super Admins can update official academic metrics.
+- **Academic Record Protection**: Student registration stores self-reported `requested_roll_number`, `requested_department`, and `requested_graduation_year` separately while keeping verified institutional fields pending (`is_academic_verified=False`, `department=""`, `graduation_year=0`, `cgpa=0.00`, `roll_number="PENDING-..."`). Eligibility checks reject unverified student accounts until a Placement Officer or Super Admin verifies official academic metrics; students cannot edit or self-approve academic fields through any API endpoint.
 - **Company & Student Isolation (IDOR Protection)**: Recruiters can only manage their own company's jobs, applications, interviews, results, and applicants' resumes/readiness PDFs. Students can only edit their own non-institutional profile fields, resumes, and withdraw eligible applications.
 - **Google OAuth Hardening**: Verifies `iss`, `email_verified === true`, and `sub`; refuses unverified emails and silent email-based account linking onto `SUPER_ADMIN` / `PLACEMENT_OFFICER` accounts.
 - **Production & Upload Safety**: Requires strong `DJANGO_SECRET_KEY` when `DJANGO_DEBUG=False`, enables HTTPS/HSTS/secure cookies in production, throttles auth endpoints, and validates PDF uploads (`5 MB` max, `%PDF-` header, PyMuPDF structure check).
@@ -89,8 +89,8 @@ docker compose up --build
 
 | Area | Status | Notes |
 | :--- | :--- | :--- |
-| **Auth, JWT, Refresh, Logout & RBAC** | Verified | Tested across all 4 roles (`14` automated backend tests passing on SQLite). |
-| **Academic Record & IDOR Protections** | Verified | Regression tests confirm students cannot alter academic fields and recruiters are isolated to their own company. |
+| **Auth, JWT, Refresh, Logout & RBAC** | Verified | Tested across all 4 roles (`15` automated backend tests passing on SQLite). |
+| **Academic Record & IDOR Protections** | Verified | Regression tests confirm registration requests cannot bypass department/CGPA eligibility, students cannot alter/self-approve academic fields, and recruiters are isolated to their own company. |
 | **PDF Upload, PyMuPDF & ReportLab Reports** | Verified | Validated `.pdf`/magic-byte/`5 MB`/page checks, text extraction, Placement PDF, Readiness PDF, and CSV export. |
 | **AI Career Modules (Heuristic Fallback)** | Verified | Resume Analyzer, Job Matching, Skill Gap, Interview Prep, and Career Assistant tested without external API key. |
 | **Frontend Build & Astryx Audit** | Verified | `npm run build` (`tsc -b && vite build`) and `npx astryx doctor --built dist` pass with `0` failures. |

@@ -177,7 +177,15 @@ class GoogleOAuthView(APIView):
                     role=User.Role.STUDENT,
                     is_verified=True,
                 )
-                StudentProfile.objects.create(user=user, roll_number=f"MCA-{user.id:04d}")
+                StudentProfile.objects.create(
+                    user=user,
+                    roll_number=f"PENDING-{user.id:05d}",
+                    department="",
+                    graduation_year=0,
+                    cgpa=0.00,
+                    is_academic_verified=False,
+                    academic_verification_status=StudentProfile.AcademicVerificationStatus.PENDING,
+                )
 
         if not user.is_active:
             return Response(
@@ -258,7 +266,7 @@ class StudentProfileViewSet(viewsets.ModelViewSet):
     serializer_class = StudentProfileSerializer
 
     def get_permissions(self):
-        if self.action in ("create", "destroy"):
+        if self.action in ("create", "destroy", "verify_academic"):
             return [IsAdminOrOfficer()]
         if self.action == "me":
             return [IsStudent()]
@@ -310,7 +318,14 @@ class StudentProfileViewSet(viewsets.ModelViewSet):
     def me(self, request):
         profile, _ = StudentProfile.objects.get_or_create(
             user=request.user,
-            defaults={"roll_number": f"MCA-{request.user.id:04d}"},
+            defaults={
+                "roll_number": f"PENDING-{request.user.id:05d}",
+                "department": "",
+                "graduation_year": 0,
+                "cgpa": 0.00,
+                "is_academic_verified": False,
+                "academic_verification_status": StudentProfile.AcademicVerificationStatus.PENDING,
+            },
         )
         if request.method == "PATCH":
             serializer = StudentSelfProfileSerializer(profile, data=request.data, partial=True)
@@ -318,6 +333,33 @@ class StudentProfileViewSet(viewsets.ModelViewSet):
             serializer.save()
             return Response(serializer.data)
         return Response(StudentSelfProfileSerializer(profile).data)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminOrOfficer])
+    def verify_academic(self, request, pk=None):
+        """Verify or update a student's official academic eligibility records."""
+        profile = self.get_object()
+        payload = request.data.copy()
+        if "academic_verification_status" not in payload and "is_academic_verified" not in payload:
+            payload["academic_verification_status"] = StudentProfile.AcademicVerificationStatus.VERIFIED
+            payload["is_academic_verified"] = True
+        serializer = StudentProfileSerializer(profile, data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        updated = serializer.save()
+
+        from placements.models import Notification
+        from placements.services import notify_user
+
+        notify_user(
+            user=updated.user,
+            title="Academic Profile Verification Updated",
+            message=(
+                f"Your academic records are now {updated.get_academic_verification_status_display()} "
+                f"({updated.department or 'Unassigned'}, CGPA {updated.cgpa})."
+            ),
+            category=Notification.Category.SYSTEM,
+            action_url="/resume-skills",
+        )
+        return Response(StudentProfileSerializer(updated).data)
 
 
 class StudentSkillViewSet(viewsets.ModelViewSet):

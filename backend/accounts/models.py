@@ -75,14 +75,19 @@ class StudentProfile(models.Model):
         PLACED = "PLACED", "Placed"
         OPTED_OUT = "OPTED_OUT", "Opted Out"
 
+    class AcademicVerificationStatus(models.TextChoices):
+        PENDING = "PENDING", "Pending Verification"
+        VERIFIED = "VERIFIED", "Verified"
+        REJECTED = "REJECTED", "Needs Correction"
+
     user = models.OneToOneField(
         User,
         on_delete=models.CASCADE,
         related_name="student_profile",
     )
     roll_number = models.CharField(max_length=40, unique=True)
-    department = models.CharField(max_length=80, default="MCA")
-    graduation_year = models.PositiveIntegerField(default=2026)
+    department = models.CharField(max_length=80, blank=True, default="")
+    graduation_year = models.PositiveIntegerField(default=0)
     cgpa = models.DecimalField(
         max_digits=4,
         decimal_places=2,
@@ -102,6 +107,16 @@ class StudentProfile(models.Model):
         default=0.00,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
+    is_academic_verified = models.BooleanField(default=False, db_index=True)
+    academic_verification_status = models.CharField(
+        max_length=20,
+        choices=AcademicVerificationStatus.choices,
+        default=AcademicVerificationStatus.PENDING,
+        db_index=True,
+    )
+    requested_roll_number = models.CharField(max_length=40, blank=True, default="")
+    requested_department = models.CharField(max_length=80, blank=True, default="")
+    requested_graduation_year = models.PositiveIntegerField(null=True, blank=True)
     headline = models.CharField(max_length=180, blank=True, default="")
     career_goal = models.CharField(max_length=120, blank=True, default="Full Stack Developer")
     bio = models.TextField(blank=True, default="")

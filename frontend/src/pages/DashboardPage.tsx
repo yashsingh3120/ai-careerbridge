@@ -122,7 +122,7 @@ export function DashboardPage() {
           </Heading>
           <Text type="supporting" color="secondary">
             {isStudent
-              ? `Roll No: ${studentProfile?.roll_number ?? 'MCA'} · CGPA ${studentProfile?.cgpa ?? '—'} · Target: ${studentProfile?.career_goal ?? 'Software Engineer'}`
+              ? `Roll No: ${studentProfile?.roll_number ?? 'Pending'} · Dept: ${studentProfile?.department || 'Unverified'} · CGPA ${studentProfile?.cgpa ?? '0.00'} · Target: ${studentProfile?.career_goal ?? 'Software Engineer'}`
               : 'Real-time campus placement analytics, recruiter pipelines, and AI insights'}
           </Text>
         </VStack>
@@ -170,6 +170,14 @@ export function DashboardPage() {
         <Text type="supporting" color="secondary">
           Loading dashboard metrics...
         </Text>
+      )}
+
+      {isStudent && studentProfile && !studentProfile.is_academic_verified && (
+        <Banner
+          status="warning"
+          title="Academic Verification Pending"
+          description={`Status: ${studentProfile.academic_verification_status}. Your official roll number, department, graduation year, and CGPA must be verified by a Placement Officer or Super Admin before you can apply to campus jobs.`}
+        />
       )}
 
       {isStudent && studentProfile && (

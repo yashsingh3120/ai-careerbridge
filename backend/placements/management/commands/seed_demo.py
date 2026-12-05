@@ -234,7 +234,7 @@ class Command(BaseCommand):
             if created:
                 u.set_password("Student@123")
                 u.save()
-            sp, _ = StudentProfile.objects.get_or_create(
+            sp, created_sp = StudentProfile.objects.get_or_create(
                 user=u,
                 defaults={
                     "roll_number": roll,
@@ -244,12 +244,18 @@ class Command(BaseCommand):
                     "backlogs": backlogs,
                     "tenth_percentage": Decimal("88.50"),
                     "twelfth_percentage": Decimal("86.00"),
+                    "is_academic_verified": True,
+                    "academic_verification_status": StudentProfile.AcademicVerificationStatus.VERIFIED,
                     "headline": f"Final Year {dept} Candidate | {goal}",
                     "career_goal": goal,
                     "bio": f"Passionate {dept} student specializing in {', '.join(sk_list[:4])}.",
                     "placement_status": pstat,
                 },
             )
+            if not created_sp and not sp.is_academic_verified:
+                sp.is_academic_verified = True
+                sp.academic_verification_status = StudentProfile.AcademicVerificationStatus.VERIFIED
+                sp.save(update_fields=["is_academic_verified", "academic_verification_status"])
             for idx, sname in enumerate(sk_list):
                 if sname in skills:
                     StudentSkill.objects.get_or_create(
