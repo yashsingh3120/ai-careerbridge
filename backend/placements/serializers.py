@@ -219,11 +219,11 @@ class ResumeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Uploaded file is not a valid PDF document.")
 
         try:
-            import fitz
+            import pymupdf
 
             raw_bytes = value.read()
             value.seek(0)
-            with fitz.open(stream=raw_bytes, filetype="pdf") as doc:
+            with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
                 if doc.page_count < 1 or doc.page_count > MAX_PDF_PAGES:
                     raise serializers.ValidationError(
                         f"PDF must contain between 1 and {MAX_PDF_PAGES} pages."

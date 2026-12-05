@@ -503,3 +503,232 @@ class CareerBridgeSecurityTests(APITestCase):
             reverse("auth-refresh"), {"refresh": new_refresh}, format="json"
         )
         self.assertEqual(reuse_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_student_cannot_modify_academic_records_but_can_update_personal_fields(self):
+        from decimal import Decimal
+        from accounts.models import StudentProfile
+
+        # Public student registration ignores self-reported CGPA
+        reg_resp = self.client.post(
+            reverse("auth-register"),
+            {
+                "username": "cgpa_spoof_attempt",
+                "email": "spoof@careerbridge.edu",
+                "password": "StrongPassword!99",
+                "first_name": "Riya",
+                "last_name": "Sen",
+                "role": User.Role.STUDENT,
+                "cgpa": "9.95",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
+        spoof_profile = StudentProfile.objects.get(user__username="cgpa_spoof_attempt")
+        self.assertEqual(spoof_profile.cgpa, Decimal("0.00"))
+
+        # Existing student Vikram attempts to alter all academic eligibility fields
+        self._auth_as("vikram@careerbridge.edu", "Student@123")
+        vikram = StudentProfile.objects.get(roll_number="IT2026-021")
+        tamper_payload = {
+            "cgpa": "9.90",
+            "department": "MCA",
+            "graduation_year": 2028,
+            "tenth_percentage": "99.00",
+            "twelfth_percentage": "99.00",
+            "backlogs": 0,
+            "roll_number": "MCA2026-999",
+            "placement_status": StudentProfile.PlacementStatus.PLACED,
+            # Permitted personal profile fields
+            "headline": "Backend Developer Enthusiast",
+            "career_goal": "Backend Engineer",
+            "bio": "Building scalable APIs with Python and PostgreSQL.",
+            "linkedin_url": "https://linkedin.com/in/vikram-reddy",
+            "github_url": "https://github.com/vikram-reddy",
+            "portfolio_url": "https://vikram.dev",
+            "first_name": "Vikram",
+            "last_name": "Reddy-Updated",
+            "phone": "+91 9000011111",
+        }
+        for endpoint in (
+            reverse("student-profile-me"),
+            reverse("student-profile-detail", args=[vikram.id]),
+        ):
+            resp = self.client.patch(endpoint, tamper_payload, format="json")
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+        vikram.refresh_from_db()
+        vikram.user.refresh_from_db()
+        # Institutional academic fields must remain untouched
+        self.assertEqual(vikram.cgpa, Decimal("6.80"))
+        self.assertEqual(vikram.department, "IT")
+        self.assertEqual(vikram.graduation_year, 2026)
+        self.assertEqual(vikram.tenth_percentage, Decimal("88.50"))
+        self.assertEqual(vikram.twelfth_percentage, Decimal("86.00"))
+        self.assertEqual(vikram.backlogs, 1)
+        self.assertEqual(vikram.roll_number, "IT2026-021")
+        self.assertEqual(vikram.placement_status, StudentProfile.PlacementStatus.UNPLACED)
+
+        # Permitted personal profile fields must update cleanly
+        self.assertEqual(vikram.headline, "Backend Developer Enthusiast")
+        self.assertEqual(vikram.bio, "Building scalable APIs with Python and PostgreSQL.")
+        self.assertEqual(vikram.linkedin_url, "https://linkedin.com/in/vikram-reddy")
+        self.assertEqual(vikram.github_url, "https://github.com/vikram-reddy")
+        self.assertEqual(vikram.portfolio_url, "https://vikram.dev")
+        self.assertEqual(vikram.user.last_name, "Reddy-Updated")
+        self.assertEqual(vikram.user.phone, "+91 9000011111")
+
+        # Placement Officer CAN update official academic fields
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        officer_resp = self.client.patch(
+            reverse("student-profile-detail", args=[vikram.id]),
+            {
+                "cgpa": "8.25",
+                "tenth_percentage": "91.00",
+                "twelfth_percentage": "90.50",
+                "backlogs": 0,
+                "graduation_year": 2027,
+            },
+            format="json",
+        )
+        self.assertEqual(officer_resp.status_code, status.HTTP_200_OK)
+        vikram.refresh_from_db()
+        self.assertEqual(vikram.cgpa, Decimal("8.25"))
+        self.assertEqual(vikram.tenth_percentage, Decimal("91.00"))
+        self.assertEqual(vikram.twelfth_percentage, Decimal("90.50"))
+        self.assertEqual(vikram.backlogs, 0)
+        self.assertEqual(vikram.graduation_year, 2027)
+
+    def test_eligibility_and_applications_use_institution_academic_data(self):
+        from accounts.models import StudentProfile
+
+        self._auth_as("vikram@careerbridge.edu", "Student@123")
+        vikram = StudentProfile.objects.get(roll_number="IT2026-021")
+        atlassian_job = Job.objects.get(company__name="Atlassian India")
+
+        # Student attempts to fake eligibility metrics before applying
+        self.client.patch(
+            reverse("student-profile-me"),
+            {"cgpa": "9.50", "backlogs": 0, "department": "MCA"},
+            format="json",
+        )
+        elig_before = self.client.get(reverse("job-check-eligibility", args=[atlassian_job.id]))
+        self.assertEqual(elig_before.status_code, status.HTTP_200_OK)
+        self.assertFalse(elig_before.data["is_eligible"])
+
+        apply_blocked = self.client.post(
+            reverse("application-list"),
+            {"job": atlassian_job.id, "cover_note": "Trying to bypass CGPA cutoff"},
+            format="json",
+        )
+        self.assertEqual(apply_blocked.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Placement Officer updates official verified academic records -> now eligible
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        self.client.patch(
+            reverse("student-profile-detail", args=[vikram.id]),
+            {"cgpa": "8.50", "backlogs": 0, "department": "MCA"},
+            format="json",
+        )
+
+        self._auth_as("vikram@careerbridge.edu", "Student@123")
+        elig_after = self.client.get(reverse("job-check-eligibility", args=[atlassian_job.id]))
+        self.assertTrue(elig_after.data["is_eligible"])
+        apply_ok = self.client.post(
+            reverse("application-list"),
+            {"job": atlassian_job.id, "cover_note": "Verified academic record"},
+            format="json",
+        )
+        self.assertEqual(apply_ok.status_code, status.HTTP_201_CREATED)
+
+    def test_recruiter_isolation_across_applications_resumes_interviews_and_reports(self):
+        from django.utils import timezone
+        from accounts.models import StudentProfile
+        from placements.models import Interview, InterviewResult
+
+        ananya = StudentProfile.objects.get(roll_number="MCA2026-002")
+        ananya_resume = Resume.objects.create(
+            student=ananya,
+            title="Ananya_ML_Resume.pdf",
+            extracted_text="Ananya Verma PyTorch ML Resume",
+        )
+        freshworks_app = Application.objects.get(student=ananya, job__company__name="Freshworks")
+        freshworks_interview = Interview.objects.get(application=freshworks_app)
+        freshworks_result = InterviewResult.objects.get(interview=freshworks_interview)
+
+        # Log in as Razorpay recruiter (Ananya never applied to Razorpay)
+        self._auth_as("recruiter@careerbridge.edu", "Recruiter@123")
+
+        # Applications isolation
+        apps_resp = self.client.get(reverse("application-list"))
+        self.assertEqual(apps_resp.status_code, status.HTTP_200_OK)
+        app_ids = {item["id"] for item in apps_resp.data["results"]}
+        self.assertNotIn(freshworks_app.id, app_ids)
+        self.assertEqual(
+            self.client.get(reverse("application-detail", args=[freshworks_app.id])).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Resumes isolation
+        res_resp = self.client.get(reverse("resume-list"))
+        self.assertEqual(res_resp.status_code, status.HTTP_200_OK)
+        res_ids = {item["id"] for item in res_resp.data["results"]}
+        self.assertNotIn(ananya_resume.id, res_ids)
+        self.assertEqual(
+            self.client.get(reverse("resume-detail", args=[ananya_resume.id])).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Interviews isolation (read & schedule)
+        int_resp = self.client.get(reverse("interview-list"))
+        self.assertEqual(int_resp.status_code, status.HTTP_200_OK)
+        int_ids = {item["id"] for item in int_resp.data["results"]}
+        self.assertNotIn(freshworks_interview.id, int_ids)
+        self.assertEqual(
+            self.client.get(reverse("interview-detail", args=[freshworks_interview.id])).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("interview-list"),
+                {
+                    "application": freshworks_app.id,
+                    "round_type": Interview.RoundType.HR,
+                    "scheduled_at": (timezone.now()).isoformat(),
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # InterviewResult isolation (read & write)
+        ir_resp = self.client.get(reverse("interview-result-list"))
+        self.assertEqual(ir_resp.status_code, status.HTTP_200_OK)
+        ir_ids = {item["id"] for item in ir_resp.data["results"]}
+        self.assertNotIn(freshworks_result.id, ir_ids)
+        self.assertEqual(
+            self.client.get(
+                reverse("interview-result-detail", args=[freshworks_result.id])
+            ).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        # Create a second Freshworks interview without a result to verify 403 on result creation
+        freshworks_interview_2 = Interview.objects.create(
+            application=freshworks_app,
+            round_type=Interview.RoundType.HR,
+            scheduled_at=timezone.now(),
+            status=Interview.Status.SCHEDULED,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("interview-result-list"),
+                {"interview": freshworks_interview_2.id, "outcome": InterviewResult.Outcome.PASS},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Student Readiness PDF isolation
+        self.assertEqual(
+            self.client.get(f"{reverse('reports-student-pdf')}?student_id={ananya.id}").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )

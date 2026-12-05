@@ -433,7 +433,7 @@ class InterviewResultViewSet(viewsets.ModelViewSet):
         qs = InterviewResult.objects.select_related(
             "interview__application__student__user",
             "interview__application__job__company",
-        ).all()
+        ).order_by("-evaluated_at")
         if user.role == User.Role.RECRUITER:
             if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
                 return qs.none()

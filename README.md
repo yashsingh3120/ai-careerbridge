@@ -26,6 +26,7 @@
 ### Security & Access Controls
 - **Role-Based Access Control (RBAC)**: Strict enforcement across `SUPER_ADMIN`, `PLACEMENT_OFFICER`, `RECRUITER`, and `STUDENT`. Administrative fields (`role`, `is_active`, `is_verified`) are read-only for normal users.
 - **Recruiter Approval Gate**: Self-registered recruiters start inactive (`is_active=False`, `is_approved=False`) and cannot log in or access recruiter APIs until approved by a Placement Officer or Super Admin.
+- **Academic Record Protection**: Students cannot edit `cgpa`, `department`, `graduation_year`, `tenth_percentage`, `twelfth_percentage`, `backlogs`, `roll_number`, or `placement_status` through any API endpoint (and public student registration initializes `cgpa=0.00`); only Placement Officers and Super Admins can update official academic metrics.
 - **Company & Student Isolation (IDOR Protection)**: Recruiters can only manage their own company's jobs, applications, interviews, results, and applicants' resumes/readiness PDFs. Students can only edit their own non-institutional profile fields, resumes, and withdraw eligible applications.
 - **Google OAuth Hardening**: Verifies `iss`, `email_verified === true`, and `sub`; refuses unverified emails and silent email-based account linking onto `SUPER_ADMIN` / `PLACEMENT_OFFICER` accounts.
 - **Production & Upload Safety**: Requires strong `DJANGO_SECRET_KEY` when `DJANGO_DEBUG=False`, enables HTTPS/HSTS/secure cookies in production, throttles auth endpoints, and validates PDF uploads (`5 MB` max, `%PDF-` header, PyMuPDF structure check).
@@ -81,6 +82,21 @@ docker compose up --build
 | **Placement Officer** | `officer@careerbridge.edu` | `Officer@123` |
 | **Recruiter (Razorpay)** | `recruiter@careerbridge.edu` | `Recruiter@123` |
 | **Super Admin** | `admin@careerbridge.edu` | `Admin@123` |
+
+---
+
+## Implementation & Verification Status
+
+| Area | Status | Notes |
+| :--- | :--- | :--- |
+| **Auth, JWT, Refresh, Logout & RBAC** | Verified | Tested across all 4 roles (`14` automated backend tests passing on SQLite). |
+| **Academic Record & IDOR Protections** | Verified | Regression tests confirm students cannot alter academic fields and recruiters are isolated to their own company. |
+| **PDF Upload, PyMuPDF & ReportLab Reports** | Verified | Validated `.pdf`/magic-byte/`5 MB`/page checks, text extraction, Placement PDF, Readiness PDF, and CSV export. |
+| **AI Career Modules (Heuristic Fallback)** | Verified | Resume Analyzer, Job Matching, Skill Gap, Interview Prep, and Career Assistant tested without external API key. |
+| **Frontend Build & Astryx Audit** | Verified | `npm run build` (`tsc -b && vite build`) and `npx astryx doctor --built dist` pass with `0` failures. |
+| **PostgreSQL Runtime** | Configured (Not Live-Tested) | Primary PostgreSQL 16 config in `settings.py` & `docker-compose.yml`; local tests ran on SQLite (`DB_ENGINE=sqlite`) because Postgres/Docker is not installed on this host. |
+| **Google Gemini Live API & SMTP** | Configured (Not Live-Tested) | Modular hooks in `ai_engine/services.py` and `settings.py`; requires `GEMINI_API_KEY` and `EMAIL_HOST` credentials. |
+| **Google OAuth** | Partial | Backend `POST /api/auth/google/` verified with mocked `verify_oauth2_token`; frontend `LoginPage.tsx` does not yet embed the Google Identity Services button (calls `googleLogin` helper once wired). |
 
 ---
 

@@ -15,14 +15,14 @@ logger = logging.getLogger(__name__)
 def extract_pdf_text(file_obj) -> str:
     """Extract plain text from an uploaded PDF file using PyMuPDF (fitz)."""
     try:
-        import fitz  # PyMuPDF
+        import pymupdf
 
         file_obj.seek(0)
         raw_bytes = file_obj.read()
         file_obj.seek(0)
         if not raw_bytes:
             return ""
-        with fitz.open(stream=raw_bytes, filetype="pdf") as doc:
+        with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
             pages = [page.get_text("text") for page in doc]
         return "\n".join(pages).strip()
     except Exception as exc:

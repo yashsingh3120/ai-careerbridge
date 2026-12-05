@@ -165,14 +165,19 @@ class StudentProfileSerializer(serializers.ModelSerializer):
 
 
 class StudentSelfProfileSerializer(StudentProfileSerializer):
-    """Restricted serializer preventing students from altering institutional placement fields."""
+    """Restricted serializer preventing students from altering institutional academic or placement fields."""
 
     class Meta(StudentProfileSerializer.Meta):
         read_only_fields = [
             "id",
             "user",
             "roll_number",
+            "department",
+            "graduation_year",
+            "cgpa",
             "backlogs",
+            "tenth_percentage",
+            "twelfth_percentage",
             "placement_status",
             "created_at",
             "updated_at",
@@ -242,11 +247,10 @@ class RegisterSerializer(serializers.Serializer):
         default=User.Role.STUDENT,
     )
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
-    # Student optional fields
+    # Student optional fields (academic eligibility metrics stay institution-verified)
     roll_number = serializers.CharField(max_length=40, required=False, allow_blank=True)
     department = serializers.CharField(max_length=80, required=False, default="MCA")
     graduation_year = serializers.IntegerField(required=False, default=2026)
-    cgpa = serializers.DecimalField(max_digits=4, decimal_places=2, required=False, default=7.50)
     # Recruiter optional fields
     designation = serializers.CharField(max_length=120, required=False, default="Recruiter")
     company_id = serializers.IntegerField(required=False, allow_null=True)
@@ -301,7 +305,7 @@ class RegisterSerializer(serializers.Serializer):
                 roll_number=roll,
                 department=validated_data.get("department", "MCA"),
                 graduation_year=validated_data.get("graduation_year", 2026),
-                cgpa=validated_data.get("cgpa", 7.50),
+                cgpa=0.00,
             )
         elif role == User.Role.RECRUITER:
             RecruiterProfile.objects.create(

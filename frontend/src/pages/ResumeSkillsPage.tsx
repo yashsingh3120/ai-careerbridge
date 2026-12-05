@@ -61,7 +61,6 @@ export function ResumeSkillsPage() {
       api.patch('/auth/students/me/', {
         headline,
         career_goal: careerGoal,
-        cgpa,
         bio,
       }),
     onSuccess: async () => {
@@ -169,7 +168,15 @@ export function ResumeSkillsPage() {
             <TextInput label="Headline" value={headline} onChange={setHeadline} />
             <Grid columns={2} gap={3}>
               <TextInput label="Target Role" value={careerGoal} onChange={setCareerGoal} />
-              <NumberInput label="CGPA" value={cgpa} onChange={setCgpa} min={0} max={10} step={0.1} />
+              <NumberInput
+                label="CGPA (Verified by Placement Cell)"
+                value={cgpa}
+                onChange={setCgpa}
+                min={0}
+                max={10}
+                step={0.1}
+                isReadOnly
+              />
             </Grid>
             <TextArea label="Bio / Summary" value={bio} onChange={setBio} rows={3} />
             <Button
