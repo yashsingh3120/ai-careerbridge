@@ -15,7 +15,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { Send, Sparkles } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Job, Resume } from '@/types';
 
@@ -110,57 +110,77 @@ export function AIStudioPage() {
     queryFn: async () => unwrapResults<Job>((await api.get('/jobs/?status=OPEN')).data),
   });
 
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const analyzeResumeMutation = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      setAiError(null);
+      return (
         await api.post<ResumeAnalysisResult>('/ai/resume-analyze/', {
           resume_id: selectedResumeId ? Number(selectedResumeId) : undefined,
           target_role: targetRole,
           resume_text: customResumeText,
         })
-      ).data,
+      ).data;
+    },
     onSuccess: data => setResumeResult(data),
+    onError: err => setAiError(extractApiError(err, 'Resume analysis failed.')),
   });
 
   const fetchRecsMutation = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      setAiError(null);
+      return (
         await api.get<{ provider: string; recommendations: JobRecommendation[] }>(
           '/ai/job-recommendations/',
         )
-      ).data,
+      ).data;
+    },
     onSuccess: data => setRecData(data),
+    onError: err => setAiError(extractApiError(err, 'Failed to fetch AI job recommendations.')),
   });
 
   const skillGapMutation = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      setAiError(null);
+      return (
         await api.post<SkillGapResult>('/ai/skill-gap/', {
           target_role: gapRole || 'Full Stack Developer',
         })
-      ).data,
+      ).data;
+    },
     onSuccess: data => setGapResult(data),
+    onError: err => setAiError(extractApiError(err, 'Skill gap analysis failed.')),
   });
 
   const interviewPrepMutation = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      setAiError(null);
+      return (
         await api.post<InterviewPrepResult>('/ai/interview-prep/', {
           job_id: prepJobId ? Number(prepJobId) : undefined,
           round_type: prepRound || 'TECHNICAL_1',
           topic: targetRole,
         })
-      ).data,
+      ).data;
+    },
     onSuccess: data => setPrepResult(data),
+    onError: err => setAiError(extractApiError(err, 'Interview prep generation failed.')),
   });
 
   const chatMutation = useMutation({
-    mutationFn: async (promptText: string) =>
-      (await api.post<{ reply: string; provider: string }>('/ai/career-assistant/', { message: promptText }))
-        .data,
+    mutationFn: async (promptText: string) => {
+      setAiError(null);
+      return (
+        await api.post<{ reply: string; provider: string }>('/ai/career-assistant/', {
+          message: promptText,
+        })
+      ).data;
+    },
     onSuccess: data => {
       setMessages(prev => [...prev, { sender: 'ai', text: data.reply, provider: data.provider }]);
     },
+    onError: err => setAiError(extractApiError(err, 'Career assistant request failed.')),
   });
 
   const handleSendChat = () => {
@@ -182,6 +202,10 @@ export function AIStudioPage() {
           Modular Gemini AI + Heuristic Career Intelligence (works seamlessly online or offline)
         </Text>
       </VStack>
+
+      {aiError && (
+        <Banner status="error" title="AI Studio Error" description={aiError} />
+      )}
 
       <TabList value={activeTab} onChange={setActiveTab}>
         <Tab label="AI Resume Analyzer" value="resume" />

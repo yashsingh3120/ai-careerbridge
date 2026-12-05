@@ -1,14 +1,19 @@
 """REST API views for companies, jobs, placement drives, resumes, applications, interviews, and notifications."""
 
 from django.db.models import Q
-from rest_framework import permissions, status, viewsets
+from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from accounts.models import StudentProfile, User
-from accounts.permissions import IsAdminOfficerOrRecruiter, IsAdminOrOfficer, IsStudent
+from accounts.permissions import (
+    IsAdminOfficerOrRecruiter,
+    IsAdminOrOfficer,
+    IsStudent,
+    is_approved_recruiter,
+)
 from placements.models import (
     Application,
     Company,
@@ -32,6 +37,17 @@ from placements.serializers import (
 from placements.services import check_job_eligibility, notify_user
 
 
+def _ensure_recruiter_company_access(user: User, company_id: int | None) -> None:
+    """Enforce company ownership for recruiter mutations."""
+    if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
+        return
+    if not is_approved_recruiter(user):
+        raise PermissionDenied("Recruiter account is not approved.")
+    recruiter_company_id = getattr(user.recruiter_profile, "company_id", None)
+    if not recruiter_company_id or recruiter_company_id != company_id:
+        raise PermissionDenied("You can only manage resources belonging to your own company.")
+
+
 class CompanyViewSet(viewsets.ModelViewSet):
     queryset = Company.objects.prefetch_related("jobs").all()
     serializer_class = CompanySerializer
@@ -39,6 +55,8 @@ class CompanyViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
             return [permissions.IsAuthenticated()]
+        if self.action == "destroy":
+            return [IsAdminOrOfficer()]
         return [IsAdminOfficerOrRecruiter()]
 
     def get_queryset(self):
@@ -52,10 +70,19 @@ class CompanyViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        company = serializer.save(created_by=self.request.user)
-        if hasattr(self.request.user, "recruiter_profile") and not self.request.user.recruiter_profile.company:
-            self.request.user.recruiter_profile.company = company
-            self.request.user.recruiter_profile.save(update_fields=["company"])
+        user = self.request.user
+        if user.role == User.Role.RECRUITER and hasattr(user, "recruiter_profile"):
+            if user.recruiter_profile.company_id:
+                raise PermissionDenied("Your recruiter profile is already linked to a company.")
+            company = serializer.save(created_by=user, is_verified=False)
+            user.recruiter_profile.company = company
+            user.recruiter_profile.save(update_fields=["company", "updated_at"])
+        else:
+            serializer.save(created_by=user)
+
+    def perform_update(self, serializer):
+        _ensure_recruiter_company_access(self.request.user, serializer.instance.id)
+        serializer.save()
 
 
 class PlacementDriveViewSet(viewsets.ModelViewSet):
@@ -76,7 +103,6 @@ class PlacementDriveViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         drive = serializer.save(coordinator=self.request.user)
-        # Notify eligible students about the new drive
         eligible_students = StudentProfile.objects.select_related("user").filter(
             cgpa__gte=drive.min_cgpa,
             backlogs__lte=drive.max_backlogs,
@@ -100,8 +126,10 @@ class JobViewSet(viewsets.ModelViewSet):
     serializer_class = JobSerializer
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "check_eligibility"):
+        if self.action in ("list", "retrieve"):
             return [permissions.IsAuthenticated()]
+        if self.action == "check_eligibility":
+            return [IsStudent()]
         return [IsAdminOfficerOrRecruiter()]
 
     def get_queryset(self):
@@ -135,13 +163,27 @@ class JobViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         user = self.request.user
-        if user.role == User.Role.RECRUITER and hasattr(user, "recruiter_profile"):
-            company = serializer.validated_data.get("company") or user.recruiter_profile.company
-            if not company:
-                raise ValidationError({"company": "Recruiter profile must be linked to a company."})
-            serializer.save(posted_by=user, company=company)
+        if user.role == User.Role.RECRUITER:
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                raise ValidationError({"company": "Approved recruiter profile must be linked to a company."})
+            requested_company = serializer.validated_data.get("company")
+            if requested_company and requested_company.id != user.recruiter_profile.company_id:
+                raise PermissionDenied("You cannot post jobs for another company.")
+            serializer.save(posted_by=user, company=user.recruiter_profile.company)
         else:
             serializer.save(posted_by=user)
+
+    def perform_update(self, serializer):
+        _ensure_recruiter_company_access(self.request.user, serializer.instance.company_id)
+        if self.request.user.role == User.Role.RECRUITER:
+            requested_company = serializer.validated_data.get("company")
+            if requested_company and requested_company.id != self.request.user.recruiter_profile.company_id:
+                raise PermissionDenied("You cannot transfer a job to another company.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _ensure_recruiter_company_access(self.request.user, instance.company_id)
+        instance.delete()
 
     @action(detail=True, methods=["get"], permission_classes=[IsStudent])
     def check_eligibility(self, request, pk=None):
@@ -152,15 +194,26 @@ class JobViewSet(viewsets.ModelViewSet):
 
 class ResumeViewSet(viewsets.ModelViewSet):
     serializer_class = ResumeSerializer
-    permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy", "set_primary"):
+            return [IsStudent()]
+        return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
         user = self.request.user
         qs = Resume.objects.select_related("student__user").all()
-        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER, User.Role.RECRUITER):
+        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
             student_id = self.request.query_params.get("student")
             return qs.filter(student_id=student_id) if student_id else qs
+        if user.role == User.Role.RECRUITER:
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                return qs.none()
+            # Recruiters may only view resumes for students who applied to their company
+            return qs.filter(
+                student__applications__job__company_id=user.recruiter_profile.company_id
+            ).distinct()
         return qs.filter(student__user=user)
 
     def perform_create(self, serializer):
@@ -168,9 +221,21 @@ class ResumeViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only students can upload resumes.")
         serializer.save(student=self.request.user.student_profile)
 
+    def perform_update(self, serializer):
+        if serializer.instance.student.user_id != self.request.user.id:
+            raise PermissionDenied("You can only modify your own resumes.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.student.user_id != self.request.user.id:
+            raise PermissionDenied("You can only delete your own resumes.")
+        instance.delete()
+
     @action(detail=True, methods=["post"], permission_classes=[IsStudent])
     def set_primary(self, request, pk=None):
         resume = self.get_object()
+        if resume.student.user_id != request.user.id:
+            raise PermissionDenied("You can only modify your own resumes.")
         Resume.objects.filter(student=resume.student, is_primary=True).update(is_primary=False)
         resume.is_primary = True
         resume.save(update_fields=["is_primary"])
@@ -179,7 +244,13 @@ class ResumeViewSet(viewsets.ModelViewSet):
 
 class ApplicationViewSet(viewsets.ModelViewSet):
     serializer_class = ApplicationSerializer
-    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ("create", "withdraw"):
+            return [IsStudent()]
+        if self.action in ("update", "partial_update", "destroy", "update_status"):
+            return [IsAdminOfficerOrRecruiter()]
+        return [permissions.IsAuthenticated()]
 
     def get_queryset(self):
         user = self.request.user
@@ -190,10 +261,9 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         if user.role == User.Role.STUDENT:
             qs = qs.filter(student__user=user)
         elif user.role == User.Role.RECRUITER:
-            if hasattr(user, "recruiter_profile") and user.recruiter_profile.company_id:
-                qs = qs.filter(job__company_id=user.recruiter_profile.company_id)
-            else:
-                qs = qs.filter(job__posted_by=user)
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                return qs.none()
+            qs = qs.filter(job__company_id=user.recruiter_profile.company_id)
 
         job_id = self.request.query_params.get("job")
         status_filter = self.request.query_params.get("status")
@@ -219,7 +289,11 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         if not eligibility["is_eligible"]:
             raise ValidationError({"eligibility": eligibility["reasons"]})
 
-        resume = serializer.validated_data.get("resume") or student.resumes.filter(is_primary=True).first()
+        requested_resume = serializer.validated_data.get("resume")
+        if requested_resume and requested_resume.student_id != student.id:
+            raise PermissionDenied("You cannot attach another student's resume.")
+
+        resume = requested_resume or student.resumes.filter(is_primary=True).first()
         app = serializer.save(
             student=student,
             resume=resume,
@@ -234,6 +308,28 @@ class ApplicationViewSet(viewsets.ModelViewSet):
             action_url="/applications",
         )
 
+    def perform_update(self, serializer):
+        _ensure_recruiter_company_access(self.request.user, serializer.instance.job.company_id)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _ensure_recruiter_company_access(self.request.user, instance.job.company_id)
+        instance.delete()
+
+    @action(detail=True, methods=["post"], permission_classes=[IsStudent])
+    def withdraw(self, request, pk=None):
+        application = self.get_object()
+        if application.student.user_id != request.user.id:
+            raise PermissionDenied("You can only withdraw your own applications.")
+        if application.status not in (Application.Status.APPLIED, Application.Status.UNDER_REVIEW):
+            return Response(
+                {"detail": "Only applications in Applied or Under Review state can be withdrawn."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        application.status = Application.Status.WITHDRAWN
+        application.save(update_fields=["status", "updated_at"])
+        return Response(self.get_serializer(application).data)
+
     @action(
         detail=True,
         methods=["patch"],
@@ -241,6 +337,8 @@ class ApplicationViewSet(viewsets.ModelViewSet):
     )
     def update_status(self, request, pk=None):
         application = self.get_object()
+        _ensure_recruiter_company_access(request.user, application.job.company_id)
+
         new_status = request.data.get("status")
         reviewer_notes = request.data.get("reviewer_notes", application.reviewer_notes)
 
@@ -254,7 +352,6 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         application.reviewer_notes = reviewer_notes
         application.save(update_fields=["status", "reviewer_notes", "updated_at"])
 
-        # Update student's placement status automatically on offer/acceptance
         student = application.student
         if new_status in (Application.Status.ACCEPTED, Application.Status.OFFERED):
             student.placement_status = StudentProfile.PlacementStatus.PLACED
@@ -277,7 +374,6 @@ class ApplicationViewSet(viewsets.ModelViewSet):
 
 class InterviewViewSet(viewsets.ModelViewSet):
     serializer_class = InterviewSerializer
-    permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
@@ -292,14 +388,16 @@ class InterviewViewSet(viewsets.ModelViewSet):
         if user.role == User.Role.STUDENT:
             return qs.filter(application__student__user=user)
         if user.role == User.Role.RECRUITER:
-            if hasattr(user, "recruiter_profile") and user.recruiter_profile.company_id:
-                return qs.filter(application__job__company_id=user.recruiter_profile.company_id)
-            return qs.filter(application__job__posted_by=user)
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                return qs.none()
+            return qs.filter(application__job__company_id=user.recruiter_profile.company_id)
         return qs
 
     def perform_create(self, serializer):
+        app = serializer.validated_data["application"]
+        _ensure_recruiter_company_access(self.request.user, app.job.company_id)
+
         interview = serializer.save()
-        app = interview.application
         app.status = Application.Status.INTERVIEW_SCHEDULED
         app.save(update_fields=["status", "updated_at"])
 
@@ -315,15 +413,40 @@ class InterviewViewSet(viewsets.ModelViewSet):
             send_email=True,
         )
 
+    def perform_update(self, serializer):
+        _ensure_recruiter_company_access(
+            self.request.user, serializer.instance.application.job.company_id
+        )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _ensure_recruiter_company_access(self.request.user, instance.application.job.company_id)
+        instance.delete()
+
 
 class InterviewResultViewSet(viewsets.ModelViewSet):
-    queryset = InterviewResult.objects.select_related("interview__application__student__user").all()
     serializer_class = InterviewResultSerializer
     permission_classes = [IsAdminOfficerOrRecruiter]
 
+    def get_queryset(self):
+        user = self.request.user
+        qs = InterviewResult.objects.select_related(
+            "interview__application__student__user",
+            "interview__application__job__company",
+        ).all()
+        if user.role == User.Role.RECRUITER:
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                return qs.none()
+            return qs.filter(
+                interview__application__job__company_id=user.recruiter_profile.company_id
+            )
+        return qs
+
     def perform_create(self, serializer):
+        interview = serializer.validated_data["interview"]
+        _ensure_recruiter_company_access(self.request.user, interview.application.job.company_id)
+
         result = serializer.save(evaluated_by=self.request.user)
-        interview = result.interview
         interview.status = Interview.Status.COMPLETED
         interview.save(update_fields=["status"])
 
@@ -336,8 +459,27 @@ class InterviewResultViewSet(viewsets.ModelViewSet):
             action_url="/applications",
         )
 
+    def perform_update(self, serializer):
+        _ensure_recruiter_company_access(
+            self.request.user, serializer.instance.interview.application.job.company_id
+        )
+        serializer.save()
 
-class NotificationViewSet(viewsets.ModelViewSet):
+    def perform_destroy(self, instance):
+        _ensure_recruiter_company_access(
+            self.request.user, instance.interview.application.job.company_id
+        )
+        instance.delete()
+
+
+class NotificationViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Read-only + mark-read notification inbox; prevents users from forging notifications."""
+
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
     pagination_class = None

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -12,7 +13,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { ShieldCheck } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import type { RecruiterProfile, StudentProfile, User } from '@/types';
 
 export function AdminPortalPage() {
@@ -22,7 +23,12 @@ export function AdminPortalPage() {
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<string | null>('');
 
-  const { data: students = [] } = useQuery({
+  const {
+    data: students = [],
+    isLoading: loadingStudents,
+    isError: errStudents,
+    error: studentsErr,
+  } = useQuery({
     queryKey: ['admin-students', search, deptFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -32,22 +38,30 @@ export function AdminPortalPage() {
     },
   });
 
-  const { data: recruiters = [] } = useQuery({
+  const { data: recruiters = [], isLoading: loadingRecruiters } = useQuery({
     queryKey: ['admin-recruiters'],
     queryFn: async () => unwrapResults<RecruiterProfile>((await api.get('/auth/recruiters/')).data),
   });
 
-  const { data: users = [] } = useQuery({
+  const { data: users = [], isLoading: loadingUsers } = useQuery({
     queryKey: ['admin-users'],
     queryFn: async () => unwrapResults<User>((await api.get('/auth/users/')).data),
   });
 
   const toggleRecruiterApproval = useMutation({
     mutationFn: async (rec: RecruiterProfile) =>
-      api.patch(`/auth/recruiters/${rec.id}/`, { is_approved: !rec.is_approved }),
+      api.post(`/auth/recruiters/${rec.id}/approve/`, { is_approved: !rec.is_approved }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-recruiters'] });
-      toast({ body: 'Recruiter approval updated.', uniqueID: 'rec-app' });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      toast({ body: 'Recruiter approval & account status updated.', uniqueID: 'rec-app' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Could not update recruiter approval.'),
+        uniqueID: 'rec-app-err',
+      });
     },
   });
 
@@ -129,6 +143,14 @@ export function AdminPortalPage() {
         </Text>
       </VStack>
 
+      {errStudents && (
+        <Banner
+          status="error"
+          title="Unable to load directory"
+          description={extractApiError(studentsErr, 'Failed to fetch directory records.')}
+        />
+      )}
+
       <TabList value={tab} onChange={setTab}>
         <Tab label={`Students (${students.length})`} value="students" />
         <Tab label={`Recruiters (${recruiters.length})`} value="recruiters" />
@@ -162,20 +184,38 @@ export function AdminPortalPage() {
             </HStack>
           </Card>
           <Card padding={4}>
-            <Table<StudentProfile> data={students} columns={studentColumns} idKey="id" isStriped />
+            {loadingStudents ? (
+              <Text type="supporting" color="secondary">
+                Loading students...
+              </Text>
+            ) : (
+              <Table<StudentProfile> data={students} columns={studentColumns} idKey="id" isStriped />
+            )}
           </Card>
         </VStack>
       )}
 
       {tab === 'recruiters' && (
         <Card padding={4}>
-          <Table<RecruiterProfile> data={recruiters} columns={recruiterColumns} idKey="id" isStriped />
+          {loadingRecruiters ? (
+            <Text type="supporting" color="secondary">
+              Loading recruiters...
+            </Text>
+          ) : (
+            <Table<RecruiterProfile> data={recruiters} columns={recruiterColumns} idKey="id" isStriped />
+          )}
         </Card>
       )}
 
       {tab === 'users' && (
         <Card padding={4}>
-          <Table<User> data={users} columns={userColumns} idKey="id" isStriped />
+          {loadingUsers ? (
+            <Text type="supporting" color="secondary">
+              Loading users...
+            </Text>
+          ) : (
+            <Table<User> data={users} columns={userColumns} idKey="id" isStriped />
+          )}
         </Card>
       )}
     </VStack>

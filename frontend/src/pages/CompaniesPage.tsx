@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
@@ -15,15 +16,18 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Building2, Plus } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Company } from '@/types';
 
 export function CompaniesPage() {
-  const { user } = useAuth();
+  const { user, recruiterProfile } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const canManage = user?.role !== 'STUDENT';
+  const canManage =
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'PLACEMENT_OFFICER' ||
+    (user?.role === 'RECRUITER' && !recruiterProfile?.company);
 
   const [search, setSearch] = useState('');
   const [tierFilter, setTierFilter] = useState<string | null>('');
@@ -36,7 +40,12 @@ export function CompaniesPage() {
   const [tier, setTier] = useState<string | null>('TIER_1');
   const [description, setDescription] = useState('');
 
-  const { data: companies = [] } = useQuery({
+  const {
+    data: companies = [],
+    isLoading: loadingCompanies,
+    isError: companiesError,
+    error: companiesErrObj,
+  } = useQuery({
     queryKey: ['companies', search, tierFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -63,8 +72,12 @@ export function CompaniesPage() {
       setDescription('');
       toast({ body: 'Company registered successfully.', uniqueID: 'company-created' });
     },
-    onError: () => {
-      toast({ body: 'Failed to create company. Check required fields.', uniqueID: 'company-err' });
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to create company. Check required fields.'),
+        uniqueID: 'company-err',
+      });
     },
   });
 
@@ -131,8 +144,22 @@ export function CompaniesPage() {
         </Grid>
       </Card>
 
+      {companiesError && (
+        <Banner
+          status="error"
+          title="Unable to load companies"
+          description={extractApiError(companiesErrObj, 'Failed to fetch partner companies.')}
+        />
+      )}
+
       <Card padding={4}>
-        <Table<Company> data={companies} columns={columns} idKey="id" isStriped hasHover />
+        {loadingCompanies ? (
+          <Text type="supporting" color="secondary">
+            Loading companies...
+          </Text>
+        ) : (
+          <Table<Company> data={companies} columns={columns} idKey="id" isStriped hasHover />
+        )}
       </Card>
 
       <Dialog isOpen={dialogOpen} onOpenChange={setDialogOpen} width={520} purpose="form">

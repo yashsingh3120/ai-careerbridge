@@ -9,9 +9,14 @@ interface AuthState {
   isLoading: boolean;
 }
 
+export interface RegisterResult {
+  approvalPending?: boolean;
+  detail?: string;
+}
+
 interface AuthContextValue extends AuthState {
   login: (identifier: string, password: string) => Promise<void>;
-  register: (payload: Record<string, unknown>) => Promise<void>;
+  register: (payload: Record<string, unknown>) => Promise<RegisterResult>;
   googleLogin: (credential: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
@@ -52,6 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshMe();
   }, [refreshMe]);
 
+  useEffect(() => {
+    const handleExpired = () => {
+      setState({ user: null, studentProfile: null, recruiterProfile: null, isLoading: false });
+    };
+    window.addEventListener('cb:auth-expired', handleExpired);
+    return () => window.removeEventListener('cb:auth-expired', handleExpired);
+  }, []);
+
   const applyAuthResponse = (data: {
     access: string;
     refresh: string;
@@ -74,9 +87,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyAuthResponse(data);
   };
 
-  const register = async (payload: Record<string, unknown>) => {
+  const register = async (payload: Record<string, unknown>): Promise<RegisterResult> => {
     const { data } = await api.post('/auth/register/', payload);
+    if (data.approval_pending) {
+      return { approvalPending: true, detail: data.detail };
+    }
     applyAuthResponse(data);
+    return { approvalPending: false };
   };
 
   const googleLogin = async (credential: string) => {

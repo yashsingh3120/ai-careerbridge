@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog } from '@astryxdesign/core/Dialog';
@@ -16,7 +17,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { CalendarClock, Plus } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Company, PlacementDrive } from '@/types';
 
@@ -35,7 +36,12 @@ export function DrivesPage() {
   const [minCgpa, setMinCgpa] = useState(7.0);
   const [description, setDescription] = useState('');
 
-  const { data: drives = [] } = useQuery({
+  const {
+    data: drives = [],
+    isLoading: loadingDrives,
+    isError: drivesError,
+    error: drivesErrObj,
+  } = useQuery({
     queryKey: ['drives'],
     queryFn: async () => unwrapResults<PlacementDrive>((await api.get('/drives/')).data),
   });
@@ -71,8 +77,12 @@ export function DrivesPage() {
         uniqueID: 'drive-created',
       });
     },
-    onError: () => {
-      toast({ body: 'Could not create placement drive.', uniqueID: 'drive-err' });
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Could not create placement drive.'),
+        uniqueID: 'drive-err',
+      });
     },
   });
 
@@ -123,8 +133,22 @@ export function DrivesPage() {
         )}
       </HStack>
 
+      {drivesError && (
+        <Banner
+          status="error"
+          title="Unable to load placement drives"
+          description={extractApiError(drivesErrObj, 'Failed to fetch placement drives.')}
+        />
+      )}
+
       <Card padding={4}>
-        <Table<PlacementDrive> data={drives} columns={columns} idKey="id" isStriped hasHover />
+        {loadingDrives ? (
+          <Text type="supporting" color="secondary">
+            Loading placement drives...
+          </Text>
+        ) : (
+          <Table<PlacementDrive> data={drives} columns={columns} idKey="id" isStriped hasHover />
+        )}
       </Card>
 
       <Dialog isOpen={dialogOpen} onOpenChange={setDialogOpen} width={520} purpose="form">

@@ -1,6 +1,6 @@
 # AI CareerBridge — AI-Powered Placement & Career Management System
 
-**MCA Final Year Project** built with **React 19 + TypeScript + Astryx Design System + Tailwind CSS + Recharts** on the frontend and **Python + Django + Django REST Framework + PostgreSQL + Google Gemini AI + PyMuPDF + ReportLab** on the backend.
+**MCA Final Year Project** built with **React 19 + TypeScript + Astryx Design System + Tailwind CSS + Recharts + TanStack Query + Axios** on the frontend and **Python + Django + Django REST Framework + PostgreSQL + Google Gemini AI + PyMuPDF + ReportLab** on the backend.
 
 ---
 
@@ -8,23 +8,30 @@
 
 ### 15 Core Modules Implemented
 1. **Student Portal** — Dashboard, academic profile, CGPA/backlogs, placement status.
-2. **Admin Dashboard** — KPIs, department placement breakdown, user/cohort directory.
-3. **Recruiter Portal** — Post openings, filter applicants, update statuses, schedule interviews.
+2. **Admin Dashboard** — KPIs, department placement breakdown, user/cohort directory, recruiter approval.
+3. **Recruiter Portal** — Post openings for assigned company, filter applicants, update statuses, schedule interviews.
 4. **Company Management** — Partner directory with tiers (`TIER_1`, `TIER_2`, `TIER_3`) and verification.
 5. **Job Management** — Role postings, skill weights, CGPA/backlog/department cutoffs.
 6. **Placement Drive Management** — Campus drive scheduling (`ON_CAMPUS`, `VIRTUAL`, `HYBRID`) and student alerts.
-7. **Online Applications** — Automated eligibility checks, skill match scores, round tracking.
-8. **Resume Management** — PDF upload parsed via **PyMuPDF (`fitz`)**, primary resume switching.
+7. **Online Applications** — Automated eligibility checks, skill match scores, withdrawal, round tracking.
+8. **Resume Management** — PDF upload validated (`.pdf`, `<= 5 MB`, `%PDF-` magic header, PyMuPDF page check) and parsed via **PyMuPDF**, primary resume switching.
 9. **AI Resume Analyzer** — ATS score (0–100), section completeness, strengths, weaknesses, missing keywords.
 10. **AI Job Recommendation** — Personalized ranking across open jobs with eligibility & skill-fit explanations.
 11. **AI Interview Preparation** — Role/round-specific Technical, DSA, System Design, and STAR questions.
 12. **Skill Gap Analysis** — Target career blueprint comparison + week-by-week learning roadmap.
 13. **Placement Analytics** — Interactive Recharts visualizations (department bar chart, pipeline pie chart, top hiring companies).
-14. **Notifications System** — In-app notifications with read/unread tracking and optional SMTP email dispatch.
-15. **Reports & PDF Generation** — **ReportLab** Placement Summary PDF, Student Readiness PDF, and CSV exports.
+14. **Notifications System** — Read-only in-app inbox with read/unread tracking and optional SMTP email dispatch.
+15. **Reports & PDF Generation** — **ReportLab** Placement Summary PDF, Student Readiness PDF (escaped & role-scoped), and CSV exports.
+
+### Security & Access Controls
+- **Role-Based Access Control (RBAC)**: Strict enforcement across `SUPER_ADMIN`, `PLACEMENT_OFFICER`, `RECRUITER`, and `STUDENT`. Administrative fields (`role`, `is_active`, `is_verified`) are read-only for normal users.
+- **Recruiter Approval Gate**: Self-registered recruiters start inactive (`is_active=False`, `is_approved=False`) and cannot log in or access recruiter APIs until approved by a Placement Officer or Super Admin.
+- **Company & Student Isolation (IDOR Protection)**: Recruiters can only manage their own company's jobs, applications, interviews, results, and applicants' resumes/readiness PDFs. Students can only edit their own non-institutional profile fields, resumes, and withdraw eligible applications.
+- **Google OAuth Hardening**: Verifies `iss`, `email_verified === true`, and `sub`; refuses unverified emails and silent email-based account linking onto `SUPER_ADMIN` / `PLACEMENT_OFFICER` accounts.
+- **Production & Upload Safety**: Requires strong `DJANGO_SECRET_KEY` when `DJANGO_DEBUG=False`, enables HTTPS/HSTS/secure cookies in production, throttles auth endpoints, and validates PDF uploads (`5 MB` max, `%PDF-` header, PyMuPDF structure check).
 
 ### Modular AI Architecture
-`backend/ai_engine/services.py` uses **Google Gemini (`google-genai`)** when `GEMINI_API_KEY` is configured and reachable, and automatically falls back to a deterministic heuristic/keyword NLP engine whenever `GEMINI_API_KEY` is empty or the Gemini API is unavailable—ensuring every AI module remains 100% functional offline and in demos.
+`backend/ai_engine/services.py` uses **Google Gemini (`google-genai`)** when `GEMINI_API_KEY` is configured and reachable, and automatically falls back to a deterministic heuristic/keyword NLP engine whenever `GEMINI_API_KEY` is empty or the Gemini API is unavailable.
 
 ---
 
@@ -35,19 +42,24 @@
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start (Local Development — Windows PowerShell)
 
-### 1. Backend (Django + PostgreSQL)
+### 1. Backend (Django + PostgreSQL / Local SQLite Fallback)
 ```powershell
 cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 copy .env.example .env
-# Ensure PostgreSQL is running (or set DB_ENGINE=sqlite in .env for local dev without Postgres)
+# Edit .env:
+#   - For PostgreSQL: keep DB_ENGINE=postgresql and configure POSTGRES_* (or DATABASE_URL)
+#   - For local dev without PostgreSQL: set DB_ENGINE=sqlite
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py seed_demo
-.\.venv\Scripts\python.exe manage.py runserver
+.\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
 ### 2. Frontend (React + TypeScript + Astryx)
+In a second terminal:
 ```powershell
 cd frontend
 npm install
@@ -55,7 +67,7 @@ npm run dev
 ```
 Open `http://localhost:5173`.
 
-### 3. Docker Compose (PostgreSQL + Backend + Frontend)
+### 3. Docker Compose (PostgreSQL 16 + Backend + Frontend)
 ```bash
 docker compose up --build
 ```
@@ -72,9 +84,11 @@ docker compose up --build
 
 ---
 
-## Testing
+## Verification & Testing Commands
 ```powershell
 cd backend
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 .\.venv\Scripts\python.exe manage.py test
 
 cd ..\frontend

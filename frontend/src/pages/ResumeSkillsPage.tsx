@@ -1,5 +1,6 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -14,7 +15,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { FileText, Plus, Upload } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Resume, Skill } from '@/types';
 
@@ -34,13 +35,23 @@ export function ResumeSkillsPage() {
   const [resumeTitle, setResumeTitle] = useState('MCA_2026_Resume');
   const [resumeText, setResumeText] = useState('');
   const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (studentProfile) {
+      setHeadline(studentProfile.headline ?? '');
+      setCareerGoal(studentProfile.career_goal ?? 'Full Stack Developer');
+      setCgpa(Number(studentProfile.cgpa ?? 8.0));
+      setBio(studentProfile.bio ?? '');
+    }
+  }, [studentProfile]);
 
   const { data: skills = [] } = useQuery({
     queryKey: ['all-skills'],
     queryFn: async () => unwrapResults<Skill>((await api.get('/auth/skills/')).data),
   });
 
-  const { data: resumes = [] } = useQuery({
+  const { data: resumes = [], isLoading: loadingResumes } = useQuery({
     queryKey: ['my-resumes'],
     queryFn: async () => unwrapResults<Resume>((await api.get('/resumes/')).data),
   });
@@ -56,6 +67,13 @@ export function ResumeSkillsPage() {
     onSuccess: async () => {
       await refreshMe();
       toast({ body: 'Student profile updated.', uniqueID: 'profile-saved' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to update profile.'),
+        uniqueID: 'profile-err',
+      });
     },
   });
 
@@ -86,6 +104,7 @@ export function ResumeSkillsPage() {
 
   const uploadResume = useMutation({
     mutationFn: async () => {
+      setUploadError(null);
       const formData = new FormData();
       formData.append('title', resumeTitle);
       formData.append('is_primary', 'true');
@@ -107,6 +126,11 @@ export function ResumeSkillsPage() {
         body: 'Resume uploaded and parsed with PyMuPDF!',
         uniqueID: 'resume-up',
       });
+    },
+    onError: err => {
+      const msg = extractApiError(err, 'Invalid PDF or resume payload.');
+      setUploadError(msg);
+      toast({ type: 'error', body: msg, uniqueID: 'resume-err' });
     },
   });
 
@@ -203,6 +227,9 @@ export function ResumeSkillsPage() {
         <Card padding={5}>
           <VStack gap={4}>
             <Heading level={4}>Upload Resume (PDF Parsed via PyMuPDF)</Heading>
+            {uploadError && (
+              <Banner status="error" title="Upload Validation Failed" description={uploadError} />
+            )}
             <TextInput label="Resume Title" value={resumeTitle} onChange={setResumeTitle} />
             <input type="file" accept=".pdf" onChange={handleFileChange} />
             <TextArea
@@ -224,7 +251,16 @@ export function ResumeSkillsPage() {
 
             <Heading level={4}>Saved Resumes</Heading>
             <VStack gap={3}>
-              {resumes.map(res => (
+              {loadingResumes ? (
+                <Text type="supporting" color="secondary">
+                  Loading saved resumes...
+                </Text>
+              ) : resumes.length === 0 ? (
+                <Text type="supporting" color="secondary">
+                  No resumes uploaded yet.
+                </Text>
+              ) : (
+                resumes.map(res => (
                 <Card key={res.id} padding={3} variant="muted">
                   <VStack gap={2}>
                     <HStack hAlign="between" vAlign="center">
@@ -254,7 +290,8 @@ export function ResumeSkillsPage() {
                     )}
                   </VStack>
                 </Card>
-              ))}
+                ))
+              )}
             </VStack>
           </VStack>
         </Card>

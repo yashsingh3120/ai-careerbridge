@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -9,7 +10,7 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Bell, CheckCheck, Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { api, downloadAuthenticatedBlob, unwrapResults } from '@/api/client';
+import { api, downloadAuthenticatedBlob, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { AnalyticsOverview, NotificationItem } from '@/types';
 
@@ -18,13 +19,19 @@ export function ReportsNotificationsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const isOfficer = user?.role === 'SUPER_ADMIN' || user?.role === 'PLACEMENT_OFFICER';
+  const isStudent = user?.role === 'STUDENT';
 
-  const { data: notifications = [] } = useQuery({
+  const {
+    data: notifications = [],
+    isLoading: loadingNotifs,
+    isError: notifError,
+    error: notifErrObj,
+  } = useQuery({
     queryKey: ['notifications'],
     queryFn: async () => unwrapResults<NotificationItem>((await api.get('/notifications/')).data),
   });
 
-  const { data: analytics } = useQuery({
+  const { data: analytics, isError: analyticsError, error: analyticsErrObj } = useQuery({
     queryKey: ['reports-analytics'],
     queryFn: async () => (await api.get<AnalyticsOverview>('/reports/analytics/')).data,
   });
@@ -55,17 +62,19 @@ export function ReportsNotificationsPage() {
           </Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          <Button
-            label="Placement Summary PDF"
-            icon={<Icon icon={Download} size="sm" />}
-            variant="primary"
-            onClick={() =>
-              downloadAuthenticatedBlob(
-                '/reports/placement-summary/pdf/',
-                'careerbridge_placement_report.pdf',
-              )
-            }
-          />
+          {!isStudent && (
+            <Button
+              label="Placement Summary PDF"
+              icon={<Icon icon={Download} size="sm" />}
+              variant="primary"
+              onClick={() =>
+                downloadAuthenticatedBlob(
+                  '/reports/placement-summary/pdf/',
+                  'careerbridge_placement_report.pdf',
+                )
+              }
+            />
+          )}
           <Button
             label="Student Readiness PDF"
             icon={<Icon icon={Download} size="sm" />}
@@ -92,6 +101,14 @@ export function ReportsNotificationsPage() {
           )}
         </HStack>
       </HStack>
+
+      {(notifError || analyticsError) && (
+        <Banner
+          status="error"
+          title="Unable to load reports"
+          description={extractApiError(notifErrObj || analyticsErrObj, 'Failed to fetch data.')}
+        />
+      )}
 
       <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={5}>
         <Card padding={5}>
@@ -131,7 +148,11 @@ export function ReportsNotificationsPage() {
               />
             </HStack>
             <VStack gap={2}>
-              {notifications.length === 0 ? (
+              {loadingNotifs ? (
+                <Text type="supporting" color="secondary">
+                  Loading notifications...
+                </Text>
+              ) : notifications.length === 0 ? (
                 <Text type="supporting" color="secondary">
                   No notifications yet.
                 </Text>

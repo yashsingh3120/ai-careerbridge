@@ -1,5 +1,8 @@
 """Serializers for companies, jobs, placement drives, resumes, applications, interviews, and notifications."""
 
+import os
+
+from django.conf import settings
 from django.db import transaction
 from rest_framework import serializers
 
@@ -16,6 +19,8 @@ from placements.models import (
     Resume,
 )
 from placements.services import check_job_eligibility, extract_pdf_text
+
+MAX_PDF_PAGES = 25
 
 
 class CompanySerializer(serializers.ModelSerializer):
@@ -37,7 +42,7 @@ class CompanySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "is_verified", "created_at", "updated_at"]
 
 
 class JobRequirementSerializer(serializers.ModelSerializer):
@@ -186,6 +191,60 @@ class ResumeSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         return request.build_absolute_uri(obj.file.url) if request else obj.file.url
 
+    def validate_file(self, value):
+        if value is None:
+            return value
+
+        max_bytes = getattr(settings, "MAX_RESUME_UPLOAD_BYTES", 5 * 1024 * 1024)
+        if value.size > max_bytes:
+            raise serializers.ValidationError("Resume PDF must not exceed 5 MB.")
+
+        raw_name = value.name or ""
+        base_name = os.path.basename(raw_name)
+        if not base_name or ".." in raw_name or base_name != raw_name.replace("\\", "/").split("/")[-1]:
+            raise serializers.ValidationError("Invalid filename.")
+        _, ext = os.path.splitext(base_name)
+        if ext.lower() != ".pdf":
+            raise serializers.ValidationError("Only PDF (.pdf) resume uploads are permitted.")
+        value.name = base_name
+
+        content_type = (getattr(value, "content_type", "") or "").lower()
+        if content_type and content_type not in ("application/pdf", "application/x-pdf", "application/octet-stream"):
+            raise serializers.ValidationError("Invalid MIME type for PDF upload.")
+
+        value.seek(0)
+        header = value.read(5)
+        value.seek(0)
+        if header != b"%PDF-":
+            raise serializers.ValidationError("Uploaded file is not a valid PDF document.")
+
+        try:
+            import fitz
+
+            raw_bytes = value.read()
+            value.seek(0)
+            with fitz.open(stream=raw_bytes, filetype="pdf") as doc:
+                if doc.page_count < 1 or doc.page_count > MAX_PDF_PAGES:
+                    raise serializers.ValidationError(
+                        f"PDF must contain between 1 and {MAX_PDF_PAGES} pages."
+                    )
+        except serializers.ValidationError:
+            raise
+        except Exception:
+            raise serializers.ValidationError("Corrupted or unreadable PDF document.")
+
+        return value
+
+    def validate(self, attrs: dict) -> dict:
+        if self.instance is None:
+            has_file = bool(attrs.get("file"))
+            has_text = bool((attrs.get("extracted_text") or "").strip())
+            if not has_file and not has_text:
+                raise serializers.ValidationError(
+                    "Upload a PDF file or provide resume text."
+                )
+        return attrs
+
     def create(self, validated_data: dict) -> Resume:
         uploaded_file = validated_data.get("file")
         if uploaded_file and not validated_data.get("extracted_text"):
@@ -283,7 +342,15 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "applied_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "student", "match_score", "applied_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "student",
+            "status",
+            "match_score",
+            "reviewer_notes",
+            "applied_at",
+            "updated_at",
+        ]
 
 
 class NotificationSerializer(serializers.ModelSerializer):
@@ -299,4 +366,12 @@ class NotificationSerializer(serializers.ModelSerializer):
             "email_sent",
             "created_at",
         ]
-        read_only_fields = ["id", "email_sent", "created_at"]
+        read_only_fields = [
+            "id",
+            "title",
+            "message",
+            "category",
+            "action_url",
+            "email_sent",
+            "created_at",
+        ]

@@ -15,15 +15,16 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Briefcase, Plus } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Company, Job, Resume, Skill } from '@/types';
 
 export function JobsPage() {
-  const { user } = useAuth();
+  const { user, recruiterProfile } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
   const isStudent = user?.role === 'STUDENT';
+  const isRecruiter = user?.role === 'RECRUITER';
   const canPost = user?.role !== 'STUDENT';
 
   const [search, setSearch] = useState('');
@@ -44,7 +45,12 @@ export function JobsPage() {
   const [description, setDescription] = useState('');
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null);
 
-  const { data: jobs = [] } = useQuery({
+  const {
+    data: jobs = [],
+    isLoading: loadingJobs,
+    isError: jobsError,
+    error: jobsErrObj,
+  } = useQuery({
     queryKey: ['jobs', search, typeFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -89,16 +95,18 @@ export function JobsPage() {
       toast({ body: 'Application submitted successfully!', uniqueID: 'job-applied' });
     },
     onError: (err: unknown) => {
-      const data = (err as { response?: { data?: Record<string, string[]> } })?.response?.data;
-      const msg = data ? Object.values(data).flat()[0] : 'Application failed.';
-      toast({ body: msg, uniqueID: 'job-apply-err' });
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Application failed.'),
+        uniqueID: 'job-apply-err',
+      });
     },
   });
 
   const createJobMutation = useMutation({
     mutationFn: async () =>
       api.post('/jobs/', {
-        company: companyId ? Number(companyId) : undefined,
+        company: isRecruiter ? recruiterProfile?.company ?? undefined : companyId ? Number(companyId) : undefined,
         title,
         job_type: jobType || 'FULL_TIME',
         location,
@@ -119,8 +127,12 @@ export function JobsPage() {
       setDescription('');
       toast({ body: 'Job posting published!', uniqueID: 'job-created' });
     },
-    onError: () => {
-      toast({ body: 'Could not publish job. Check required fields.', uniqueID: 'job-create-err' });
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Could not publish job. Check required fields.'),
+        uniqueID: 'job-create-err',
+      });
     },
   });
 
@@ -169,7 +181,20 @@ export function JobsPage() {
         </Grid>
       </Card>
 
-      <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={4}>
+      {jobsError && (
+        <Banner
+          status="error"
+          title="Unable to load jobs"
+          description={extractApiError(jobsErrObj, 'Failed to fetch open jobs.')}
+        />
+      )}
+
+      {loadingJobs ? (
+        <Text type="supporting" color="secondary">
+          Loading job openings...
+        </Text>
+      ) : (
+        <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={4}>
         {jobs.map(job => (
           <Card key={job.id} padding={5}>
             <VStack gap={3}>
@@ -226,7 +251,8 @@ export function JobsPage() {
             </VStack>
           </Card>
         ))}
-      </Grid>
+        </Grid>
+      )}
 
       <Dialog
         isOpen={Boolean(selectedJob)}
@@ -278,13 +304,22 @@ export function JobsPage() {
         <VStack gap={3} padding={4}>
           <TextInput label="Job Title" value={title} onChange={setTitle} isRequired />
           <Grid columns={2} gap={3}>
-            <Selector
-              label="Company"
-              value={companyId}
-              onChange={setCompanyId}
-              hasClear
-              options={companies.map(c => ({ value: String(c.id), label: c.name }))}
-            />
+            {isRecruiter ? (
+              <TextInput
+                label="Company"
+                value={recruiterProfile?.company_name || 'Assigned Company'}
+                onChange={() => {}}
+                isReadOnly
+              />
+            ) : (
+              <Selector
+                label="Company"
+                value={companyId}
+                onChange={setCompanyId}
+                hasClear
+                options={companies.map(c => ({ value: String(c.id), label: c.name }))}
+              />
+            )}
             <Selector
               label="Job Type"
               value={jobType}

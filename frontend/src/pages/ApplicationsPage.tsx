@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -15,7 +16,7 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Calendar, UserCheck } from 'lucide-react';
-import { api, unwrapResults } from '@/api/client';
+import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Application, Interview } from '@/types';
 
@@ -48,7 +49,12 @@ export function ApplicationsPage() {
   const [interviewer, setInterviewer] = useState('Engineering Panel');
   const [duration, setDuration] = useState(45);
 
-  const { data: applications = [] } = useQuery({
+  const {
+    data: applications = [],
+    isLoading: loadingApps,
+    isError: appsError,
+    error: appsErrObj,
+  } = useQuery({
     queryKey: ['applications', statusFilter],
     queryFn: async () => {
       const qs = statusFilter ? `?status=${statusFilter}` : '';
@@ -59,6 +65,21 @@ export function ApplicationsPage() {
   const { data: interviews = [] } = useQuery({
     queryKey: ['interviews'],
     queryFn: async () => unwrapResults<Interview>((await api.get('/interviews/')).data),
+  });
+
+  const withdrawMutation = useMutation({
+    mutationFn: async (appId: number) => api.post(`/applications/${appId}/withdraw/`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      toast({ body: 'Application withdrawn.', uniqueID: 'app-withdraw' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Unable to withdraw application.'),
+        uniqueID: 'app-withdraw-err',
+      });
+    },
   });
 
   const updateStatusMutation = useMutation({
@@ -74,6 +95,13 @@ export function ApplicationsPage() {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       setReviewApp(null);
       toast({ body: 'Application status updated & candidate notified.', uniqueID: 'app-upd' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to update application status.'),
+        uniqueID: 'app-upd-err',
+      });
     },
   });
 
@@ -95,6 +123,13 @@ export function ApplicationsPage() {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       setScheduleApp(null);
       toast({ body: 'Interview scheduled and candidate notified.', uniqueID: 'int-sched' });
+    },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Could not schedule interview.'),
+        uniqueID: 'int-sched-err',
+      });
     },
   });
 
@@ -143,7 +178,24 @@ export function ApplicationsPage() {
             ),
           },
         ]
-      : []),
+      : [
+          {
+            key: 'id' as const,
+            header: 'Actions',
+            width: pixel(120),
+            renderCell: (row: Application) =>
+              row.status === 'APPLIED' || row.status === 'UNDER_REVIEW' ? (
+                <Button
+                  label="Withdraw"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => withdrawMutation.mutate(row.id)}
+                />
+              ) : (
+                '—'
+              ),
+          },
+        ]),
   ];
 
   const interviewColumns: TableColumn<Interview>[] = [
@@ -193,10 +245,24 @@ export function ApplicationsPage() {
         />
       </HStack>
 
+      {appsError && (
+        <Banner
+          status="error"
+          title="Unable to load applications"
+          description={extractApiError(appsErrObj, 'Failed to fetch applications.')}
+        />
+      )}
+
       <Card padding={4}>
         <VStack gap={3}>
           <Heading level={4}>Applications Pipeline</Heading>
-          <Table<Application> data={applications} columns={appColumns} idKey="id" isStriped hasHover />
+          {loadingApps ? (
+            <Text type="supporting" color="secondary">
+              Loading applications...
+            </Text>
+          ) : (
+            <Table<Application> data={applications} columns={appColumns} idKey="id" isStriped hasHover />
+          )}
         </VStack>
       </Card>
 

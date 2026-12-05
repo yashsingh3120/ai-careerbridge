@@ -155,3 +155,351 @@ class CareerBridgeAPITests(APITestCase):
         csv_resp = self.client.get(reverse("reports-applications-csv"))
         self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
         self.assertIn("text/csv", csv_resp["Content-Type"])
+
+
+class CareerBridgeSecurityTests(APITestCase):
+    """Defensive security tests covering privilege escalation, IDOR, OAuth, and upload validation."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_demo")
+
+    def _auth_as(self, identifier: str, password: str):
+        resp = self.client.post(
+            reverse("auth-login"),
+            {"identifier": identifier, "password": password},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {resp.data['access']}")
+        return resp.data
+
+    def test_privilege_escalation_blocked_on_me_and_user_management(self):
+        from accounts.models import Skill, StudentProfile
+
+        auth_data = self._auth_as("student@careerbridge.edu", "Student@123")
+        student_user_id = auth_data["user"]["id"]
+
+        # Student cannot escalate role, is_verified, or username via /api/auth/me/
+        resp = self.client.patch(
+            reverse("auth-me"),
+            {
+                "role": User.Role.SUPER_ADMIN,
+                "is_verified": True,
+                "is_active": False,
+                "username": "pwned_admin",
+                "first_name": "Aarav",
+            },
+            format="json",
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        user_obj = User.objects.get(id=student_user_id)
+        self.assertEqual(user_obj.role, User.Role.STUDENT)
+        self.assertEqual(user_obj.username, "student_aarav")
+
+        # Student cannot access UserManagementViewSet or delete global skills
+        self.assertEqual(
+            self.client.get(reverse("user-management-list")).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        skill = Skill.objects.first()
+        self.assertEqual(
+            self.client.delete(reverse("skill-detail", args=[skill.id])).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Placement Officer cannot promote anyone to SUPER_ADMIN or modify SUPER_ADMIN
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        super_admin = User.objects.get(role=User.Role.SUPER_ADMIN)
+        self.assertEqual(
+            self.client.patch(
+                reverse("user-management-detail", args=[super_admin.id]),
+                {"is_active": False},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(
+                reverse("user-management-detail", args=[student_user_id]),
+                {"role": User.Role.SUPER_ADMIN},
+                format="json",
+            ).status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Verify student profile IDOR & self-tampering blocked
+        self._auth_as("student@careerbridge.edu", "Student@123")
+        ananya = StudentProfile.objects.get(roll_number="MCA2026-002")
+        self.assertIn(
+            self.client.patch(
+                reverse("student-profile-detail", args=[ananya.id]),
+                {"cgpa": "9.99"},
+                format="json",
+            ).status_code,
+            (status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND),
+        )
+        self.client.patch(
+            reverse("student-profile-me"),
+            {"placement_status": "PLACED", "roll_number": "FORGED-01", "backlogs": 0},
+            format="json",
+        )
+        aarav = StudentProfile.objects.get(roll_number="MCA2026-001")
+        self.assertNotEqual(aarav.placement_status, StudentProfile.PlacementStatus.PLACED)
+
+    def test_recruiter_requires_approval_and_cannot_self_approve(self):
+        from accounts.models import RecruiterProfile
+
+        reg_resp = self.client.post(
+            reverse("auth-register"),
+            {
+                "username": "pending_recruiter",
+                "email": "pending.hr@example.com",
+                "password": "StrongPassword!99",
+                "first_name": "Meera",
+                "last_name": "K",
+                "role": User.Role.RECRUITER,
+                "designation": "HR Lead",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_resp.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(reg_resp.data.get("approval_pending"))
+        self.assertNotIn("access", reg_resp.data)
+
+        # Unapproved recruiter cannot log in
+        login_resp = self.client.post(
+            reverse("auth-login"),
+            {"identifier": "pending.hr@example.com", "password": "StrongPassword!99"},
+            format="json",
+        )
+        self.assertEqual(login_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Officer approves recruiter -> now login succeeds
+        rec_profile = RecruiterProfile.objects.get(user__username="pending_recruiter")
+        self._auth_as("officer@careerbridge.edu", "Officer@123")
+        app_resp = self.client.post(
+            reverse("recruiter-profile-approve", args=[rec_profile.id]),
+            {"is_approved": True},
+            format="json",
+        )
+        self.assertEqual(app_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(app_resp.data["is_approved"])
+
+        self.client.credentials()
+        ok_login = self.client.post(
+            reverse("auth-login"),
+            {"identifier": "pending.hr@example.com", "password": "StrongPassword!99"},
+            format="json",
+        )
+        self.assertEqual(ok_login.status_code, status.HTTP_200_OK)
+        self.assertIn("access", ok_login.data)
+
+        # Recruiter cannot self-assign another company or alter approval
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {ok_login.data['access']}")
+        from placements.models import Company
+
+        razorpay = Company.objects.get(name="Razorpay")
+        self.client.patch(
+            reverse("recruiter-profile-detail", args=[rec_profile.id]),
+            {"company": razorpay.id, "is_approved": False},
+            format="json",
+        )
+        rec_profile.refresh_from_db()
+        self.assertIsNone(rec_profile.company)
+        self.assertTrue(rec_profile.is_approved)
+
+    def test_cross_company_idor_and_application_tampering_blocked(self):
+        from accounts.models import StudentProfile
+        from placements.models import Company, Interview
+
+        # Razorpay recruiter cannot edit Zoho Corp or Zoho's jobs/applications/interviews
+        self._auth_as("recruiter@careerbridge.edu", "Recruiter@123")
+        zoho = Company.objects.get(name="Zoho Corp")
+        zoho_job = Job.objects.get(company=zoho)
+        zoho_app = Application.objects.filter(job=zoho_job).first()
+
+        self.assertEqual(
+            self.client.patch(
+                reverse("company-detail", args=[zoho.id]),
+                {"name": "Hijacked Corp"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch(
+                reverse("job-detail", args=[zoho_job.id]),
+                {"title": "Hijacked Role"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertIn(
+            self.client.patch(
+                reverse("application-update-status", args=[zoho_app.id]),
+                {"status": Application.Status.REJECTED},
+                format="json",
+            ).status_code,
+            (status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND),
+        )
+        self.assertEqual(
+            self.client.get(reverse("ai-history")).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        # Cannot download readiness PDF for student who never applied to Razorpay
+        rohan = StudentProfile.objects.get(roll_number="MCA2026-003")
+        self.assertEqual(
+            self.client.get(f"{reverse('reports-student-pdf')}?student_id={rohan.id}").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Student cannot tamper application status or attach another student's resume
+        self._auth_as("student@careerbridge.edu", "Student@123")
+        aarav = StudentProfile.objects.get(roll_number="MCA2026-001")
+        ananya = StudentProfile.objects.get(roll_number="MCA2026-002")
+        other_resume = Resume.objects.create(
+            student=ananya, title="Ananya_Private.pdf", extracted_text="Private"
+        )
+        atlassian_job = Job.objects.get(company__name="Atlassian India")
+        self.assertEqual(
+            self.client.post(
+                reverse("application-list"),
+                {"job": atlassian_job.id, "resume": other_resume.id},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        aarav_app = Application.objects.filter(student=aarav).first()
+        self.assertEqual(
+            self.client.patch(
+                reverse("application-detail", args=[aarav_app.id]),
+                {"status": Application.Status.ACCEPTED},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        # Users cannot forge notifications
+        self.assertEqual(
+            self.client.post(
+                reverse("notification-list"),
+                {"title": "Fake", "message": "Fake"},
+                format="json",
+            ).status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def test_resume_pdf_upload_validation(self):
+        self._auth_as("student@careerbridge.edu", "Student@123")
+
+        bad_ext = SimpleUploadedFile("malware.exe", b"MZ\x90\x00", content_type="application/octet-stream")
+        resp1 = self.client.post(
+            reverse("resume-list"),
+            {"title": "Bad File", "file": bad_ext},
+            format="multipart",
+        )
+        self.assertEqual(resp1.status_code, status.HTTP_400_BAD_REQUEST)
+
+        fake_pdf = SimpleUploadedFile("fake.pdf", b"not actually a pdf", content_type="application/pdf")
+        resp2 = self.client.post(
+            reverse("resume-list"),
+            {"title": "Fake PDF", "file": fake_pdf},
+            format="multipart",
+        )
+        self.assertEqual(resp2.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid PDF generated by ReportLab parses cleanly via PyMuPDF
+        from io import BytesIO
+        from reportlab.pdfgen import canvas
+
+        buf = BytesIO()
+        c = canvas.Canvas(buf)
+        c.drawString(72, 720, "Aarav Sharma MCA Python Django PostgreSQL Resume")
+        c.save()
+        valid_pdf = SimpleUploadedFile("valid_resume.pdf", buf.getvalue(), content_type="application/pdf")
+        resp3 = self.client.post(
+            reverse("resume-list"),
+            {"title": "Valid PDF Resume", "file": valid_pdf},
+            format="multipart",
+        )
+        self.assertEqual(resp3.status_code, status.HTTP_201_CREATED)
+        self.assertIn("Django", resp3.data["extracted_text"])
+
+    def test_google_oauth_security_checks(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+
+        with override_settings(GOOGLE_OAUTH_CLIENT_ID="test-google-client-id"):
+            with patch(
+                "google.oauth2.id_token.verify_oauth2_token",
+                return_value={
+                    "iss": "https://accounts.google.com",
+                    "sub": "google-sub-unverified",
+                    "email": "unverified@careerbridge.edu",
+                    "email_verified": False,
+                },
+            ):
+                resp = self.client.post(
+                    reverse("auth-google"), {"credential": "dummy"}, format="json"
+                )
+                self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+            # Privileged officer account cannot be auto-linked via email claim alone
+            with patch(
+                "google.oauth2.id_token.verify_oauth2_token",
+                return_value={
+                    "iss": "https://accounts.google.com",
+                    "sub": "google-sub-attacker",
+                    "email": "officer@careerbridge.edu",
+                    "email_verified": True,
+                },
+            ):
+                resp2 = self.client.post(
+                    reverse("auth-google"), {"credential": "dummy"}, format="json"
+                )
+                self.assertEqual(resp2.status_code, status.HTTP_403_FORBIDDEN)
+
+            # Verified student email signs in cleanly
+            with patch(
+                "google.oauth2.id_token.verify_oauth2_token",
+                return_value={
+                    "iss": "https://accounts.google.com",
+                    "sub": "google-sub-verified-student",
+                    "email": "google.student@careerbridge.edu",
+                    "email_verified": True,
+                    "given_name": "Gauri",
+                    "family_name": "Sen",
+                },
+            ):
+                resp3 = self.client.post(
+                    reverse("auth-google"), {"credential": "dummy"}, format="json"
+                )
+                self.assertEqual(resp3.status_code, status.HTTP_200_OK)
+                self.assertEqual(resp3.data["user"]["role"], User.Role.STUDENT)
+
+    def test_token_refresh_logout_and_health_privacy(self):
+        health = self.client.get(reverse("health-check"))
+        self.assertEqual(health.status_code, status.HTTP_200_OK)
+        health_json = health.json()
+        self.assertEqual(health_json["status"], "ok")
+        self.assertNotIn("database_engine", health_json)
+        self.assertNotIn("gemini_configured", health_json)
+
+        auth_data = self._auth_as("student@careerbridge.edu", "Student@123")
+        refresh_token = auth_data["refresh"]
+
+        ref_resp = self.client.post(
+            reverse("auth-refresh"), {"refresh": refresh_token}, format="json"
+        )
+        self.assertEqual(ref_resp.status_code, status.HTTP_200_OK)
+        new_refresh = ref_resp.data["refresh"]
+
+        # Logout blacklists the current refresh token
+        out_resp = self.client.post(
+            reverse("auth-logout"), {"refresh": new_refresh}, format="json"
+        )
+        self.assertEqual(out_resp.status_code, status.HTTP_200_OK)
+        reuse_resp = self.client.post(
+            reverse("auth-refresh"), {"refresh": new_refresh}, format="json"
+        )
+        self.assertEqual(reuse_resp.status_code, status.HTTP_401_UNAUTHORIZED)

@@ -17,6 +17,7 @@ import { JobsPage } from '@/pages/JobsPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { ReportsNotificationsPage } from '@/pages/ReportsNotificationsPage';
 import { ResumeSkillsPage } from '@/pages/ResumeSkillsPage';
+import type { UserRole } from '@/types';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,6 +27,20 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function RoleRoute({
+  allowedRoles,
+  children,
+}: {
+  allowedRoles: UserRole[];
+  children: ReactNode;
+}) {
+  const { user } = useAuth();
+  if (!user || !allowedRoles.includes(user.role)) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+}
 
 function ProtectedRoutes({
   colorMode,
@@ -56,10 +71,31 @@ function ProtectedRoutes({
         <Route path="/drives" element={<DrivesPage />} />
         <Route path="/companies" element={<CompaniesPage />} />
         <Route path="/applications" element={<ApplicationsPage />} />
-        <Route path="/resume-skills" element={<ResumeSkillsPage />} />
-        <Route path="/ai-studio" element={<AIStudioPage />} />
+        <Route
+          path="/resume-skills"
+          element={
+            <RoleRoute allowedRoles={['STUDENT']}>
+              <ResumeSkillsPage />
+            </RoleRoute>
+          }
+        />
+        <Route
+          path="/ai-studio"
+          element={
+            <RoleRoute allowedRoles={['STUDENT']}>
+              <AIStudioPage />
+            </RoleRoute>
+          }
+        />
         <Route path="/reports" element={<ReportsNotificationsPage />} />
-        <Route path="/admin-portal" element={<AdminPortalPage />} />
+        <Route
+          path="/admin-portal"
+          element={
+            <RoleRoute allowedRoles={['SUPER_ADMIN', 'PLACEMENT_OFFICER']}>
+              <AdminPortalPage />
+            </RoleRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppLayout>

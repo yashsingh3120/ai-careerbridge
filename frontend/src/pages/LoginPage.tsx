@@ -13,6 +13,7 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { GraduationCap, ShieldCheck, Sparkles } from 'lucide-react';
+import { extractApiError } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 
 const DEMO_ACCOUNTS = [
@@ -41,22 +42,24 @@ export function LoginPage() {
   const [regDept, setRegDept] = useState('MCA');
 
   const [error, setError] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError(null);
+    setInfoNotice(null);
     setSubmitting(true);
     try {
       await login(identifier, password);
       navigate('/');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { non_field_errors?: string[]; detail?: string } } })?.response?.data
-          ?.non_field_errors?.[0] ||
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Sign-in failed. Verify your credentials and ensure the Django backend is running.';
-      setError(msg);
+      setError(
+        extractApiError(
+          err,
+          'Sign-in failed. Verify your credentials and ensure the Django backend is running.',
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -66,12 +69,18 @@ export function LoginPage() {
     setIdentifier(email);
     setPassword(pass);
     setError(null);
+    setInfoNotice(null);
     setSubmitting(true);
     try {
       await login(email, pass);
       navigate('/');
-    } catch {
-      setError(`Could not sign in as ${email}. Check that backend is running and seeded.`);
+    } catch (err: unknown) {
+      setError(
+        extractApiError(
+          err,
+          `Could not sign in as ${email}. Check that backend is running and seeded.`,
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -80,9 +89,10 @@ export function LoginPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoNotice(null);
     setSubmitting(true);
     try {
-      await register({
+      const result = await register({
         username: regUsername,
         email: regEmail,
         password: regPassword,
@@ -92,11 +102,19 @@ export function LoginPage() {
         roll_number: regRoll,
         department: regDept,
       });
+      if (result.approvalPending) {
+        setMode('login');
+        setIdentifier(regEmail);
+        setPassword('');
+        setInfoNotice(
+          result.detail ||
+            'Recruiter account created. A Placement Officer or Super Admin must approve your account before signing in.',
+        );
+        return;
+      }
       navigate('/');
     } catch (err: unknown) {
-      const data = (err as { response?: { data?: Record<string, string[]> } })?.response?.data;
-      const firstErr = data ? Object.values(data).flat()[0] : null;
-      setError(firstErr || 'Registration failed. Please check all fields.');
+      setError(extractApiError(err, 'Registration failed. Please check all fields.'));
     } finally {
       setSubmitting(false);
     }
@@ -124,6 +142,10 @@ export function LoginPage() {
 
             {error && (
               <Banner status="error" title="Authentication Error" description={error} />
+            )}
+
+            {infoNotice && (
+              <Banner status="info" title="Approval Required" description={infoNotice} />
             )}
 
             {mode === 'login' ? (

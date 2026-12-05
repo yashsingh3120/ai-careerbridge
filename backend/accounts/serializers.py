@@ -1,6 +1,7 @@
 """Serializers for authentication, users, student/recruiter profiles, and skills."""
 
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -9,6 +10,43 @@ from accounts.models import RecruiterProfile, Skill, StudentProfile, StudentSkil
 
 
 class UserSerializer(serializers.ModelSerializer):
+    """Safe user serializer; administrative and identity fields are read-only."""
+
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "full_name",
+            "role",
+            "phone",
+            "avatar_url",
+            "is_verified",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "username",
+            "email",
+            "role",
+            "is_verified",
+            "is_active",
+            "created_at",
+        ]
+
+    def get_full_name(self, obj: User) -> str:
+        return obj.get_full_name() or obj.username
+
+
+class AdminUserManagementSerializer(serializers.ModelSerializer):
+    """Serializer for Super Admin / Placement Officer user administration."""
+
     full_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -31,6 +69,16 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_full_name(self, obj: User) -> str:
         return obj.get_full_name() or obj.username
+
+    def validate_role(self, value: str) -> str:
+        request = self.context.get("request")
+        actor = getattr(request, "user", None)
+        if actor and actor.role != User.Role.SUPER_ADMIN and not actor.is_superuser:
+            if value in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER):
+                raise serializers.ValidationError(
+                    "Only a Super Admin can assign Super Admin or Placement Officer roles."
+                )
+        return value
 
 
 class SkillSerializer(serializers.ModelSerializer):
@@ -59,6 +107,8 @@ class StudentSkillSerializer(serializers.ModelSerializer):
 
 
 class StudentProfileSerializer(serializers.ModelSerializer):
+    """Full student profile serializer for Officers and Super Admins."""
+
     user = UserSerializer(read_only=True)
     student_skills = StudentSkillSerializer(many=True, read_only=True)
     first_name = serializers.CharField(write_only=True, required=False)
@@ -91,7 +141,7 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
 
     def update(self, instance: StudentProfile, validated_data: dict) -> StudentProfile:
         first_name = validated_data.pop("first_name", None)
@@ -109,12 +159,29 @@ class StudentProfileSerializer(serializers.ModelSerializer):
             instance.user.phone = phone
             user_changed = True
         if user_changed:
-            instance.user.save()
+            instance.user.save(update_fields=["first_name", "last_name", "phone", "updated_at"])
 
         return super().update(instance, validated_data)
 
 
+class StudentSelfProfileSerializer(StudentProfileSerializer):
+    """Restricted serializer preventing students from altering institutional placement fields."""
+
+    class Meta(StudentProfileSerializer.Meta):
+        read_only_fields = [
+            "id",
+            "user",
+            "roll_number",
+            "backlogs",
+            "placement_status",
+            "created_at",
+            "updated_at",
+        ]
+
+
 class RecruiterProfileSerializer(serializers.ModelSerializer):
+    """Recruiter self-view serializer; approval and company assignment are read-only."""
+
     user = UserSerializer(read_only=True)
     company_name = serializers.CharField(source="company.name", read_only=True, default="")
 
@@ -131,7 +198,37 @@ class RecruiterProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "user", "company", "is_approved", "created_at", "updated_at"]
+
+
+class RecruiterAdminSerializer(serializers.ModelSerializer):
+    """Officer/Admin serializer allowing recruiter approval and company assignment."""
+
+    user = UserSerializer(read_only=True)
+    company_name = serializers.CharField(source="company.name", read_only=True, default="")
+
+    class Meta:
+        model = RecruiterProfile
+        fields = [
+            "id",
+            "user",
+            "company",
+            "company_name",
+            "designation",
+            "work_email",
+            "is_approved",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+    @transaction.atomic
+    def update(self, instance: RecruiterProfile, validated_data: dict) -> RecruiterProfile:
+        updated = super().update(instance, validated_data)
+        if "is_approved" in validated_data and updated.user.is_active != updated.is_approved:
+            updated.user.is_active = updated.is_approved
+            updated.user.save(update_fields=["is_active", "updated_at"])
+        return updated
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -164,9 +261,29 @@ class RegisterSerializer(serializers.Serializer):
             raise serializers.ValidationError("An account with this email already exists.")
         return value.lower()
 
+    def validate_password(self, value: str) -> str:
+        validate_password(value)
+        return value
+
+    def validate_roll_number(self, value: str) -> str:
+        cleaned = value.strip()
+        if cleaned and StudentProfile.objects.filter(roll_number__iexact=cleaned).exists():
+            raise serializers.ValidationError("This roll number is already registered.")
+        return cleaned
+
+    def validate_company_id(self, value: int | None) -> int | None:
+        if value is not None:
+            from placements.models import Company
+
+            if not Company.objects.filter(id=value).exists():
+                raise serializers.ValidationError("Selected company does not exist.")
+        return value
+
     @transaction.atomic
     def create(self, validated_data: dict) -> User:
         role = validated_data.get("role", User.Role.STUDENT)
+        # Recruiter accounts remain inactive until Placement Officer or Super Admin approves them.
+        is_active = role != User.Role.RECRUITER
         user = User.objects.create_user(
             username=validated_data["username"],
             email=validated_data["email"],
@@ -175,6 +292,7 @@ class RegisterSerializer(serializers.Serializer):
             last_name=validated_data.get("last_name", ""),
             role=role,
             phone=validated_data.get("phone", ""),
+            is_active=is_active,
         )
         if role == User.Role.STUDENT:
             roll = validated_data.get("roll_number") or f"MCA-{user.id:04d}"
@@ -191,7 +309,7 @@ class RegisterSerializer(serializers.Serializer):
                 company_id=validated_data.get("company_id"),
                 designation=validated_data.get("designation", "Talent Acquisition"),
                 work_email=user.email,
-                is_approved=True,
+                is_approved=False,
             )
         return user
 
@@ -205,12 +323,34 @@ class LoginSerializer(serializers.Serializer):
         password = attrs.get("password", "")
 
         user_obj = User.objects.filter(email__iexact=identifier).first()
+        if not user_obj:
+            user_obj = User.objects.filter(username__iexact=identifier).first()
+
+        if user_obj and not user_obj.is_active:
+            if (
+                user_obj.role == User.Role.RECRUITER
+                and hasattr(user_obj, "recruiter_profile")
+                and not user_obj.recruiter_profile.is_approved
+            ):
+                raise serializers.ValidationError(
+                    "Your recruiter account is pending Placement Officer or Super Admin approval."
+                )
+            raise serializers.ValidationError("This account is inactive or awaiting approval.")
+
         username = user_obj.username if user_obj else identifier
         user = authenticate(username=username, password=password)
         if not user:
-            raise serializers.ValidationError("Invalid credentials. Please check your username/email and password.")
+            raise serializers.ValidationError(
+                "Invalid credentials. Please check your username/email and password."
+            )
         if not user.is_active:
             raise serializers.ValidationError("This account has been deactivated.")
+        if user.role == User.Role.RECRUITER:
+            profile = getattr(user, "recruiter_profile", None)
+            if not profile or not profile.is_approved:
+                raise serializers.ValidationError(
+                    "Your recruiter account is pending Placement Officer or Super Admin approval."
+                )
 
         refresh = RefreshToken.for_user(user)
         return {

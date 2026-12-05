@@ -1,23 +1,35 @@
 """API views for authentication, Google OAuth, user profiles, and skills."""
 
 from django.conf import settings
-from rest_framework import generics, permissions, status, viewsets
+from django.db.models import Q
+from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import RecruiterProfile, Skill, StudentProfile, StudentSkill, User
-from accounts.permissions import IsAdminOrOfficer, IsStudent
+from accounts.permissions import (
+    IsAdminOfficerOrRecruiter,
+    IsAdminOrOfficer,
+    IsStudent,
+    is_approved_recruiter,
+)
 from accounts.serializers import (
+    AdminUserManagementSerializer,
     LoginSerializer,
+    RecruiterAdminSerializer,
     RecruiterProfileSerializer,
     RegisterSerializer,
     SkillSerializer,
     StudentProfileSerializer,
+    StudentSelfProfileSerializer,
     StudentSkillSerializer,
     UserSerializer,
 )
+
+VALID_GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 
 def _serialize_auth_payload(user: User, access: str, refresh: str) -> dict:
@@ -35,11 +47,23 @@ def _serialize_auth_payload(user: User, access: str, refresh: str) -> dict:
 
 class RegisterView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth"
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+
+        if not user.is_active:
+            return Response(
+                {
+                    "approval_pending": True,
+                    "detail": "Recruiter account created and pending Placement Officer or Super Admin approval.",
+                    "user": UserSerializer(user).data,
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
         refresh = RefreshToken.for_user(user)
         return Response(
             _serialize_auth_payload(user, str(refresh.access_token), str(refresh)),
@@ -49,6 +73,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth"
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -64,6 +89,7 @@ class GoogleOAuthView(APIView):
     """Verify a Google Identity Services ID token and issue CareerBridge JWTs."""
 
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth"
 
     def post(self, request):
         id_token_value = request.data.get("credential") or request.data.get("id_token")
@@ -89,42 +115,80 @@ class GoogleOAuthView(APIView):
                 google_requests.Request(),
                 client_id,
             )
-        except Exception as exc:
+        except Exception:
             return Response(
-                {"detail": f"Invalid Google ID token: {exc}"},
+                {"detail": "Invalid or expired Google ID token."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        email = (id_info.get("email") or "").lower()
-        sub = id_info.get("sub")
-        if not email:
+        if id_info.get("iss") not in VALID_GOOGLE_ISSUERS:
             return Response(
-                {"detail": "Google account did not return an email address."},
+                {"detail": "Invalid Google token issuer."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if id_info.get("email_verified") is not True:
+            return Response(
+                {"detail": "Google account email must be verified before signing in."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        email = (id_info.get("email") or "").strip().lower()
+        sub = (id_info.get("sub") or "").strip()
+        if not email or not sub:
+            return Response(
+                {"detail": "Google token missing required identity claims."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = User.objects.filter(google_sub=sub).first() or User.objects.filter(email__iexact=email).first()
+        user = User.objects.filter(google_sub=sub).first()
         if not user:
-            base_username = email.split("@")[0][:30]
-            username = base_username
-            counter = 1
-            while User.objects.filter(username=username).exists():
-                username = f"{base_username}_{counter}"
-                counter += 1
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                first_name=id_info.get("given_name", ""),
-                last_name=id_info.get("family_name", ""),
-                avatar_url=id_info.get("picture", ""),
-                google_sub=sub,
-                role=User.Role.STUDENT,
-                is_verified=bool(id_info.get("email_verified", True)),
+            existing_by_email = User.objects.filter(email__iexact=email).first()
+            if existing_by_email:
+                # Prevent unlinked email-based takeover on privileged or previously bound accounts
+                if existing_by_email.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER):
+                    return Response(
+                        {"detail": "Privileged institutional accounts must sign in with password."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if existing_by_email.google_sub and existing_by_email.google_sub != sub:
+                    return Response(
+                        {"detail": "This email is already linked to a different Google account."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                user = existing_by_email
+                user.google_sub = sub
+                user.is_verified = True
+                user.save(update_fields=["google_sub", "is_verified", "updated_at"])
+            else:
+                base_username = email.split("@")[0][:30]
+                username = base_username
+                counter = 1
+                while User.objects.filter(username=username).exists():
+                    username = f"{base_username}_{counter}"
+                    counter += 1
+                user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    first_name=id_info.get("given_name", ""),
+                    last_name=id_info.get("family_name", ""),
+                    avatar_url=id_info.get("picture", ""),
+                    google_sub=sub,
+                    role=User.Role.STUDENT,
+                    is_verified=True,
+                )
+                StudentProfile.objects.create(user=user, roll_number=f"MCA-{user.id:04d}")
+
+        if not user.is_active:
+            return Response(
+                {"detail": "Account is inactive or awaiting administrator approval."},
+                status=status.HTTP_403_FORBIDDEN,
             )
-            StudentProfile.objects.create(user=user, roll_number=f"MCA-{user.id:04d}")
-        elif not user.google_sub and sub:
-            user.google_sub = sub
-            user.save(update_fields=["google_sub"])
+        if user.role == User.Role.RECRUITER and not is_approved_recruiter(user):
+            return Response(
+                {"detail": "Recruiter account is pending Placement Officer or Super Admin approval."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         refresh = RefreshToken.for_user(user)
         return Response(
@@ -170,8 +234,14 @@ class MeView(APIView):
 class SkillViewSet(viewsets.ModelViewSet):
     queryset = Skill.objects.all()
     serializer_class = SkillSerializer
-    permission_classes = [permissions.IsAuthenticated]
     pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [permissions.IsAuthenticated()]
+        if self.action == "create":
+            return [IsAdminOfficerOrRecruiter()]
+        return [IsAdminOrOfficer()]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -186,23 +256,55 @@ class SkillViewSet(viewsets.ModelViewSet):
 
 class StudentProfileViewSet(viewsets.ModelViewSet):
     serializer_class = StudentProfileSerializer
-    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ("create", "destroy"):
+            return [IsAdminOrOfficer()]
+        if self.action == "me":
+            return [IsStudent()]
+        return [permissions.IsAuthenticated()]
+
+    def get_serializer_class(self):
+        if self.request.user.is_authenticated and self.request.user.role == User.Role.STUDENT:
+            return StudentSelfProfileSerializer
+        return StudentProfileSerializer
 
     def get_queryset(self):
         user = self.request.user
         qs = StudentProfile.objects.select_related("user").prefetch_related("student_skills__skill")
-        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER, User.Role.RECRUITER):
-            dept = self.request.query_params.get("department")
-            status_filter = self.request.query_params.get("placement_status")
-            q = self.request.query_params.get("q")
-            if dept:
-                qs = qs.filter(department__iexact=dept)
-            if status_filter:
-                qs = qs.filter(placement_status=status_filter)
-            if q:
-                qs = qs.filter(user__first_name__icontains=q) | qs.filter(roll_number__icontains=q)
-            return qs
-        return qs.filter(user=user)
+        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
+            pass
+        elif user.role == User.Role.RECRUITER:
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                return qs.none()
+            qs = qs.filter(
+                applications__job__company_id=user.recruiter_profile.company_id
+            ).distinct()
+        else:
+            qs = qs.filter(user=user)
+
+        dept = self.request.query_params.get("department")
+        status_filter = self.request.query_params.get("placement_status")
+        q = self.request.query_params.get("q")
+        if dept:
+            qs = qs.filter(department__iexact=dept)
+        if status_filter:
+            qs = qs.filter(placement_status=status_filter)
+        if q:
+            qs = qs.filter(Q(user__first_name__icontains=q) | Q(roll_number__icontains=q))
+        return qs
+
+    def _ensure_can_modify(self, obj: StudentProfile) -> None:
+        user = self.request.user
+        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
+            return
+        if user.role == User.Role.STUDENT and obj.user_id == user.id:
+            return
+        raise PermissionDenied("You do not have permission to modify this student profile.")
+
+    def perform_update(self, serializer):
+        self._ensure_can_modify(serializer.instance)
+        serializer.save()
 
     @action(detail=False, methods=["get", "patch"], permission_classes=[IsStudent])
     def me(self, request):
@@ -211,11 +313,11 @@ class StudentProfileViewSet(viewsets.ModelViewSet):
             defaults={"roll_number": f"MCA-{request.user.id:04d}"},
         )
         if request.method == "PATCH":
-            serializer = self.get_serializer(profile, data=request.data, partial=True)
+            serializer = StudentSelfProfileSerializer(profile, data=request.data, partial=True)
             serializer.is_valid(raise_exception=True)
             serializer.save()
             return Response(serializer.data)
-        return Response(self.get_serializer(profile).data)
+        return Response(StudentSelfProfileSerializer(profile).data)
 
 
 class StudentSkillViewSet(viewsets.ModelViewSet):
@@ -232,22 +334,56 @@ class StudentSkillViewSet(viewsets.ModelViewSet):
 
 
 class RecruiterProfileViewSet(viewsets.ModelViewSet):
-    serializer_class = RecruiterProfileSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    def get_permissions(self):
+        if self.action in ("create", "destroy", "approve"):
+            return [IsAdminOrOfficer()]
+        if self.action in ("update", "partial_update"):
+            return [permissions.IsAuthenticated()]
+        return [permissions.IsAuthenticated()]
+
+    def get_serializer_class(self):
+        user = self.request.user
+        if user.is_authenticated and (
+            user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser
+        ):
+            return RecruiterAdminSerializer
+        return RecruiterProfileSerializer
 
     def get_queryset(self):
         user = self.request.user
         qs = RecruiterProfile.objects.select_related("user", "company")
-        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER):
+        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
             return qs
-        return qs.filter(user=user)
+        if user.role == User.Role.RECRUITER:
+            return qs.filter(user=user)
+        return qs.none()
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        if user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
+            serializer.save()
+            return
+        if user.role == User.Role.RECRUITER and serializer.instance.user_id == user.id:
+            serializer.save()
+            return
+        raise PermissionDenied("You cannot modify this recruiter profile.")
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminOrOfficer])
+    def approve(self, request, pk=None):
+        recruiter = self.get_object()
+        approved = bool(request.data.get("is_approved", True))
+        recruiter.is_approved = approved
+        recruiter.save(update_fields=["is_approved", "updated_at"])
+        recruiter.user.is_active = approved
+        recruiter.user.save(update_fields=["is_active", "updated_at"])
+        return Response(RecruiterAdminSerializer(recruiter).data)
 
 
 class UserManagementViewSet(viewsets.ModelViewSet):
     """Admin/Officer endpoint to view and manage portal users."""
 
     queryset = User.objects.all()
-    serializer_class = UserSerializer
+    serializer_class = AdminUserManagementSerializer
     permission_classes = [IsAdminOrOfficer]
 
     def get_queryset(self):
@@ -256,3 +392,17 @@ class UserManagementViewSet(viewsets.ModelViewSet):
         if role:
             qs = qs.filter(role=role)
         return qs
+
+    def _guard_privileged_target(self, target_user: User):
+        actor = self.request.user
+        if actor.role != User.Role.SUPER_ADMIN and not actor.is_superuser:
+            if target_user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or target_user.is_superuser:
+                raise PermissionDenied("Only a Super Admin can modify admin or placement officer accounts.")
+
+    def perform_update(self, serializer):
+        self._guard_privileged_target(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._guard_privileged_target(instance)
+        instance.delete()

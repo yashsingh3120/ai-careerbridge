@@ -2,16 +2,18 @@
 
 import csv
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from django.db.models import Avg, Count, Max
 from django.db.models.functions import TruncMonth
 from django.http import HttpResponse
 from rest_framework import permissions
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import StudentProfile, User
-from accounts.permissions import IsAdminOrOfficer
+from accounts.permissions import IsAdminOfficerOrRecruiter, IsAdminOrOfficer, is_approved_recruiter
 from ai_engine.models import AIAnalysis
 from placements.models import Application, Company, Interview, Job, PlacementDrive
 
@@ -39,7 +41,6 @@ class AnalyticsOverviewView(APIView):
         avg_ctc = Job.objects.filter(status=Job.Status.OPEN).aggregate(avg=Avg("ctc_lpa"))["avg"] or 0
         highest_ctc = Job.objects.aggregate(mx=Max("ctc_lpa"))["mx"] or 0
 
-        # Status breakdown for Recharts Pie/Bar
         status_rows = (
             Application.objects.values("status")
             .annotate(count=Count("id"))
@@ -49,7 +50,6 @@ class AnalyticsOverviewView(APIView):
             {"status": row["status"], "count": row["count"]} for row in status_rows
         ]
 
-        # Department-wise placement stats
         dept_rows = (
             StudentProfile.objects.values("department")
             .annotate(
@@ -69,7 +69,6 @@ class AnalyticsOverviewView(APIView):
             for row in dept_rows
         ]
 
-        # Top hiring companies by applications
         company_rows = (
             Company.objects.annotate(
                 applications_count=Count("jobs__applications"),
@@ -87,7 +86,6 @@ class AnalyticsOverviewView(APIView):
             for c in company_rows
         ]
 
-        # Monthly application trend
         trend_rows = (
             Application.objects.annotate(month=TruncMonth("applied_at"))
             .values("month")
@@ -135,7 +133,7 @@ def models_Q_placed():
 class PlacementSummaryPDFView(APIView):
     """Generate a formal ReportLab PDF report of campus placement statistics."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOfficerOrRecruiter]
 
     def get(self, request):
         from reportlab.lib import colors
@@ -219,7 +217,7 @@ class PlacementSummaryPDFView(APIView):
 
 
 class StudentReadinessPDFView(APIView):
-    """Generate a personalized Student Career & AI Readiness PDF report."""
+    """Generate a personalized Student Career & AI Readiness PDF report with access control."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -229,9 +227,12 @@ class StudentReadinessPDFView(APIView):
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-        if hasattr(request.user, "student_profile"):
-            student = request.user.student_profile
-        else:
+        user = request.user
+        if user.role == User.Role.STUDENT:
+            if not hasattr(user, "student_profile"):
+                return Response({"detail": "No student profile found."}, status=404)
+            student = user.student_profile
+        elif user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
             student_id = request.query_params.get("student_id")
             student = (
                 StudentProfile.objects.filter(id=student_id).first()
@@ -240,19 +241,36 @@ class StudentReadinessPDFView(APIView):
             )
             if not student:
                 return Response({"detail": "No student profile found."}, status=404)
+        elif user.role == User.Role.RECRUITER:
+            if not is_approved_recruiter(user) or not user.recruiter_profile.company_id:
+                raise PermissionDenied("Approved recruiter profile required.")
+            student_id = request.query_params.get("student_id")
+            if not student_id:
+                return Response({"detail": "student_id query parameter is required."}, status=400)
+            student = StudentProfile.objects.filter(
+                id=student_id,
+                applications__job__company_id=user.recruiter_profile.company_id,
+            ).first()
+            if not student:
+                raise PermissionDenied("You can only view readiness reports for applicants to your company.")
+        else:
+            raise PermissionDenied("Not authorized.")
 
         buffer = BytesIO()
         doc = SimpleDocTemplate(buffer, pagesize=A4, title="Student Career Readiness Report")
         styles = getSampleStyleSheet()
+        full_name = escape(student.user.get_full_name() or student.user.username)
         elements = [
             Paragraph(
-                f"AI CareerBridge — Career Readiness Report: {student.user.get_full_name() or student.user.username}",
+                f"AI CareerBridge — Career Readiness Report: {full_name}",
                 styles["Title"],
             ),
             Spacer(1, 10),
             Paragraph(
-                f"Roll No: {student.roll_number} | Department: {student.department} | "
-                f"CGPA: {student.cgpa} | Target Role: {student.career_goal} | Status: {student.placement_status}",
+                escape(
+                    f"Roll No: {student.roll_number} | Department: {student.department} | "
+                    f"CGPA: {student.cgpa} | Target Role: {student.career_goal} | Status: {student.placement_status}"
+                ),
                 styles["Normal"],
             ),
             Spacer(1, 14),
@@ -285,13 +303,17 @@ class StudentReadinessPDFView(APIView):
         if latest_ai:
             elements.append(
                 Paragraph(
-                    f"Type: {latest_ai.get_analysis_type_display()} | Engine: {latest_ai.provider} | "
-                    f"Score: {latest_ai.score or 'N/A'}",
+                    escape(
+                        f"Type: {latest_ai.get_analysis_type_display()} | Engine: {latest_ai.provider} | "
+                        f"Score: {latest_ai.score or 'N/A'}"
+                    ),
                     styles["Normal"],
                 )
             )
         else:
-            elements.append(Paragraph("Run Resume Analyzer or Skill Gap Analysis to populate insights.", styles["Normal"]))
+            elements.append(
+                Paragraph("Run Resume Analyzer or Skill Gap Analysis to populate insights.", styles["Normal"])
+            )
 
         doc.build(elements)
         buffer.seek(0)
@@ -310,7 +332,18 @@ class ApplicationsCSVExportView(APIView):
         response["Content-Disposition"] = 'attachment; filename="careerbridge_applications.csv"'
         writer = csv.writer(response)
         writer.writerow(
-            ["Application ID", "Roll Number", "Student Name", "Department", "CGPA", "Company", "Role", "Match Score", "Status", "Applied At"]
+            [
+                "Application ID",
+                "Roll Number",
+                "Student Name",
+                "Department",
+                "CGPA",
+                "Company",
+                "Role",
+                "Match Score",
+                "Status",
+                "Applied At",
+            ]
         )
         for app in Application.objects.select_related("student__user", "job__company").all():
             writer.writerow(

@@ -1,10 +1,11 @@
 """AI CareerBridge endpoints for Resume Analyzer, Job Matching, Skill Gap, Interview Prep, and Career Assistant."""
 
 from rest_framework import permissions, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import StudentProfile
+from accounts.models import User
 from accounts.permissions import IsStudent
 from ai_engine.models import AIAnalysis
 from ai_engine.serializers import AIAnalysisSerializer
@@ -18,23 +19,17 @@ from ai_engine.services import (
 from placements.models import Job, Resume
 
 
-def _get_student_profile(request) -> StudentProfile:
-    if hasattr(request.user, "student_profile"):
-        return request.user.student_profile
-    student_id = request.data.get("student_id") or request.query_params.get("student_id")
-    if student_id:
-        return StudentProfile.objects.get(pk=student_id)
-    raise StudentProfile.DoesNotExist("No student profile associated with this account.")
-
-
 class AIHistoryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        if hasattr(request.user, "student_profile"):
-            qs = AIAnalysis.objects.filter(student=request.user.student_profile)
-        else:
+        user = request.user
+        if user.role == User.Role.STUDENT and hasattr(user, "student_profile"):
+            qs = AIAnalysis.objects.filter(student=user.student_profile)
+        elif user.role in (User.Role.SUPER_ADMIN, User.Role.PLACEMENT_OFFICER) or user.is_superuser:
             qs = AIAnalysis.objects.all()
+        else:
+            raise PermissionDenied("Recruiters cannot access private student AI history.")
         analysis_type = request.query_params.get("analysis_type")
         if analysis_type:
             qs = qs.filter(analysis_type=analysis_type)
@@ -47,8 +42,8 @@ class ResumeAnalyzeView(APIView):
     def post(self, request):
         student = request.user.student_profile
         resume_id = request.data.get("resume_id")
-        target_role = request.data.get("target_role", "")
-        raw_text = (request.data.get("resume_text") or "").strip()
+        target_role = (request.data.get("target_role") or "")[:120]
+        raw_text = (request.data.get("resume_text") or "").strip()[:12000]
 
         resume = None
         if resume_id:
@@ -59,7 +54,6 @@ class ResumeAnalyzeView(APIView):
                 raw_text = resume.extracted_text
 
         if not raw_text:
-            # Fallback to primary resume or profile summary
             primary = student.resumes.filter(is_primary=True).first() or student.resumes.first()
             if primary:
                 resume = primary
@@ -123,7 +117,7 @@ class SkillGapView(APIView):
 
     def post(self, request):
         student = request.user.student_profile
-        target_role = request.data.get("target_role", "")
+        target_role = (request.data.get("target_role") or "")[:120]
         payload, provider = analyze_skill_gap(student, target_role)
 
         AIAnalysis.objects.create(
@@ -143,10 +137,14 @@ class InterviewPrepView(APIView):
     def post(self, request):
         student = request.user.student_profile
         job_id = request.data.get("job_id")
-        round_type = request.data.get("round_type", "TECHNICAL_1")
-        topic = request.data.get("topic", "")
+        round_type = (request.data.get("round_type") or "TECHNICAL_1")[:32]
+        topic = (request.data.get("topic") or "")[:120]
 
-        job = Job.objects.select_related("company").filter(id=job_id).first() if job_id else None
+        job = (
+            Job.objects.select_related("company").filter(id=job_id, status=Job.Status.OPEN).first()
+            if job_id
+            else None
+        )
         payload, provider = generate_interview_prep(student, job=job, round_type=round_type, topic=topic)
 
         AIAnalysis.objects.create(
@@ -165,7 +163,7 @@ class CareerAssistantView(APIView):
 
     def post(self, request):
         student = request.user.student_profile
-        message = (request.data.get("message") or "").strip()
+        message = (request.data.get("message") or "").strip()[:2000]
         if not message:
             return Response({"detail": "Message cannot be empty."}, status=status.HTTP_400_BAD_REQUEST)
 

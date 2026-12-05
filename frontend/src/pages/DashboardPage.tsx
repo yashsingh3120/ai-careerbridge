@@ -25,7 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { api, downloadAuthenticatedBlob, unwrapResults } from '@/api/client';
+import { api, downloadAuthenticatedBlob, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { AnalyticsOverview, Application, Job } from '@/types';
 
@@ -42,7 +42,12 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const isStudent = user?.role === 'STUDENT';
 
-  const { data: analytics } = useQuery({
+  const {
+    data: analytics,
+    isLoading: loadingAnalytics,
+    isError: analyticsError,
+    error: analyticsErrObj,
+  } = useQuery({
     queryKey: ['analytics-overview'],
     queryFn: async () => (await api.get<AnalyticsOverview>('/reports/analytics/')).data,
   });
@@ -152,6 +157,20 @@ export function DashboardPage() {
           )}
         </HStack>
       </HStack>
+
+      {analyticsError && (
+        <Banner
+          status="error"
+          title="Unable to load dashboard analytics"
+          description={extractApiError(analyticsErrObj, 'Verify the Django backend is running.')}
+        />
+      )}
+
+      {loadingAnalytics && (
+        <Text type="supporting" color="secondary">
+          Loading dashboard metrics...
+        </Text>
+      )}
 
       {isStudent && studentProfile && (
         <Banner
