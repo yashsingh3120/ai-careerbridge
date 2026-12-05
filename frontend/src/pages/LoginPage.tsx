@@ -1,0 +1,261 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Selector } from '@astryxdesign/core/Selector';
+import { HStack, VStack } from '@astryxdesign/core/Stack';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { GraduationCap, ShieldCheck, Sparkles } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+
+const DEMO_ACCOUNTS = [
+  { label: 'Student (Aarav)', email: 'student@careerbridge.edu', pass: 'Student@123' },
+  { label: 'Placement Officer', email: 'officer@careerbridge.edu', pass: 'Officer@123' },
+  { label: 'Recruiter (Razorpay)', email: 'recruiter@careerbridge.edu', pass: 'Recruiter@123' },
+  { label: 'Super Admin', email: 'admin@careerbridge.edu', pass: 'Admin@123' },
+];
+
+export function LoginPage() {
+  const { login, register } = useAuth();
+  const navigate = useNavigate();
+
+  const [mode, setMode] = useState<string>('login');
+  const [identifier, setIdentifier] = useState('student@careerbridge.edu');
+  const [password, setPassword] = useState('Student@123');
+
+  // Registration state
+  const [regUsername, setRegUsername] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regFirstName, setRegFirstName] = useState('');
+  const [regLastName, setRegLastName] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regRole, setRegRole] = useState<string>('STUDENT');
+  const [regRoll, setRegRoll] = useState('');
+  const [regDept, setRegDept] = useState('MCA');
+
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(identifier, password);
+      navigate('/');
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { non_field_errors?: string[]; detail?: string } } })?.response?.data
+          ?.non_field_errors?.[0] ||
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        'Sign-in failed. Verify your credentials and ensure the Django backend is running.';
+      setError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickLogin = async (email: string, pass: string) => {
+    setIdentifier(email);
+    setPassword(pass);
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(email, pass);
+      navigate('/');
+    } catch {
+      setError(`Could not sign in as ${email}. Check that backend is running and seeded.`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await register({
+        username: regUsername,
+        email: regEmail,
+        password: regPassword,
+        first_name: regFirstName,
+        last_name: regLastName,
+        role: regRole || 'STUDENT',
+        roll_number: regRoll,
+        department: regDept,
+      });
+      navigate('/');
+    } catch (err: unknown) {
+      const data = (err as { response?: { data?: Record<string, string[]> } })?.response?.data;
+      const firstErr = data ? Object.values(data).flat()[0] : null;
+      setError(firstErr || 'Registration failed. Please check all fields.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Center padding={6} role="main">
+      <VStack gap={5} maxWidth={480} width="100%">
+        <VStack gap={2} hAlign="center">
+          <HStack gap={2} vAlign="center">
+            <Icon icon={GraduationCap} size="lg" />
+            <Heading level={2}>AI CareerBridge</Heading>
+          </HStack>
+          <Text type="supporting" color="secondary">
+            MCA Placement &amp; AI Career Management System
+          </Text>
+        </VStack>
+
+        <Card padding={6} width="100%">
+          <VStack gap={4}>
+            <TabList value={mode} onChange={setMode} layout="fill">
+              <Tab label="Sign In" value="login" />
+              <Tab label="Create Account" value="register" />
+            </TabList>
+
+            {error && (
+              <Banner status="error" title="Authentication Error" description={error} />
+            )}
+
+            {mode === 'login' ? (
+              <form onSubmit={handleLogin}>
+                <VStack gap={4}>
+                  <TextInput
+                    label="Email or Username"
+                    value={identifier}
+                    onChange={setIdentifier}
+                    placeholder="student@careerbridge.edu"
+                    isRequired
+                  />
+                  <TextInput
+                    label="Password"
+                    type="password"
+                    value={password}
+                    onChange={setPassword}
+                    placeholder="Enter your password"
+                    isRequired
+                  />
+                  <Button
+                    label={submitting ? 'Signing in...' : 'Sign In'}
+                    type="submit"
+                    variant="primary"
+                    width="100%"
+                    isLoading={submitting}
+                  />
+                </VStack>
+              </form>
+            ) : (
+              <form onSubmit={handleRegister}>
+                <VStack gap={3}>
+                  <Grid columns={2} gap={3}>
+                    <TextInput
+                      label="First Name"
+                      value={regFirstName}
+                      onChange={setRegFirstName}
+                      isRequired
+                    />
+                    <TextInput
+                      label="Last Name"
+                      value={regLastName}
+                      onChange={setRegLastName}
+                    />
+                  </Grid>
+                  <TextInput
+                    label="Username"
+                    value={regUsername}
+                    onChange={setRegUsername}
+                    isRequired
+                  />
+                  <TextInput
+                    label="Email"
+                    type="email"
+                    value={regEmail}
+                    onChange={setRegEmail}
+                    isRequired
+                  />
+                  <Selector
+                    label="Account Role"
+                    value={regRole}
+                    onChange={v => setRegRole(v ?? 'STUDENT')}
+                    hasClear
+                    options={[
+                      { value: 'STUDENT', label: 'Student' },
+                      { value: 'RECRUITER', label: 'Company Recruiter' },
+                    ]}
+                  />
+                  {regRole === 'STUDENT' && (
+                    <Grid columns={2} gap={3}>
+                      <TextInput
+                        label="Roll Number"
+                        value={regRoll}
+                        onChange={setRegRoll}
+                        placeholder="MCA2026-042"
+                      />
+                      <TextInput
+                        label="Department"
+                        value={regDept}
+                        onChange={setRegDept}
+                        placeholder="MCA"
+                      />
+                    </Grid>
+                  )}
+                  <TextInput
+                    label="Password (min 8 chars)"
+                    type="password"
+                    value={regPassword}
+                    onChange={setRegPassword}
+                    isRequired
+                  />
+                  <Button
+                    label={submitting ? 'Creating account...' : 'Register & Continue'}
+                    type="submit"
+                    variant="primary"
+                    width="100%"
+                    isLoading={submitting}
+                  />
+                </VStack>
+              </form>
+            )}
+
+            <Divider />
+
+            <VStack gap={2}>
+              <HStack gap={2} vAlign="center">
+                <Icon icon={Sparkles} size="xsm" />
+                <Text type="supporting" color="secondary">
+                  Quick Demo Login (Seeded Accounts)
+                </Text>
+              </HStack>
+              <Grid columns={2} gap={2}>
+                {DEMO_ACCOUNTS.map(acc => (
+                  <Button
+                    key={acc.email}
+                    label={acc.label}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleQuickLogin(acc.email, acc.pass)}
+                  />
+                ))}
+              </Grid>
+              <HStack gap={1} vAlign="center">
+                <Icon icon={ShieldCheck} size="xsm" />
+                <Text type="supporting" color="secondary">
+                  JWT + Role-Based Access Control + Google OAuth Ready
+                </Text>
+              </HStack>
+            </VStack>
+          </VStack>
+        </Card>
+      </VStack>
+    </Center>
+  );
+}
