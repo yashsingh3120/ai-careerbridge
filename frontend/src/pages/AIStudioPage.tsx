@@ -3,11 +3,15 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
 import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { ScrollableArea } from '@astryxdesign/core/ScrollableArea';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -65,6 +69,14 @@ interface InterviewPrepResult {
   checklist: string[];
 }
 
+const PRESET_CAREER_GOALS = [
+  'Full Stack Developer',
+  'AI/ML Engineer',
+  'Backend Engineer',
+  'Data Analyst',
+  'Cloud & DevOps Engineer',
+] as const;
+
 export function AIStudioPage() {
   const { studentProfile } = useAuth();
   const [activeTab, setActiveTab] = useState('resume');
@@ -82,7 +94,7 @@ export function AIStudioPage() {
 
   // Skill Gap
   const [gapRole, setGapRole] = useState<string | null>(
-    studentProfile?.career_goal || 'Full Stack Developer',
+    studentProfile?.career_goal?.trim() || 'Full Stack Developer',
   );
   const [gapResult, setGapResult] = useState<SkillGapResult | null>(null);
 
@@ -184,12 +196,23 @@ export function AIStudioPage() {
   });
 
   const handleSendChat = () => {
+    if (chatMutation.isPending) return;
     const trimmed = chatInput.trim();
     if (!trimmed) return;
     setMessages(prev => [...prev, { sender: 'user', text: trimmed }]);
     setChatInput('');
     chatMutation.mutate(trimmed);
   };
+
+  const extraGoals = [studentProfile?.career_goal?.trim(), gapRole?.trim()].filter(
+    (g): g is string =>
+      Boolean(g) && !PRESET_CAREER_GOALS.includes(g as (typeof PRESET_CAREER_GOALS)[number]),
+  );
+  const uniqueExtraGoals = Array.from(new Set(extraGoals));
+  const careerGoalOptions = [
+    ...uniqueExtraGoals.map(goal => ({ value: goal, label: `${goal} (Profile Goal)` })),
+    ...PRESET_CAREER_GOALS.map(goal => ({ value: goal, label: goal })),
+  ];
 
   return (
     <VStack gap={5}>
@@ -204,10 +227,16 @@ export function AIStudioPage() {
       </VStack>
 
       {aiError && (
-        <Banner status="error" title="AI Studio Error" description={aiError} />
+        <Banner status="error" role="alert" title="AI Studio Error" description={aiError} />
       )}
 
-      <TabList value={activeTab} onChange={setActiveTab}>
+      <TabList
+        value={activeTab}
+        onChange={nextTab => {
+          setActiveTab(nextTab);
+          setAiError(null);
+        }}
+      >
         <Tab label="AI Resume Analyzer" value="resume" />
         <Tab label="AI Job Matching" value="jobs" />
         <Tab label="Skill Gap Analysis" value="skills" />
@@ -216,7 +245,7 @@ export function AIStudioPage() {
       </TabList>
 
       {activeTab === 'resume' && (
-        <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={5}>
+        <Grid columns={{ minWidth: 280, max: 2, repeat: 'fit' }} gap={5}>
           <Card padding={5}>
             <VStack gap={4}>
               <Heading level={4}>Analyze Resume ATS Readiness</Heading>
@@ -249,13 +278,17 @@ export function AIStudioPage() {
 
           <Card padding={5}>
             <VStack gap={4}>
-              <HStack hAlign="between" vAlign="center">
+              <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                 <Heading level={4}>ATS Analysis Report</Heading>
                 {resumeResult && <Token label={`Engine: ${resumeResult.provider}`} size="sm" />}
               </HStack>
-              {resumeResult ? (
+              {analyzeResumeMutation.isPending ? (
+                <Center padding={5}>
+                  <Spinner size="md" label="Analyzing resume..." />
+                </Center>
+              ) : resumeResult ? (
                 <VStack gap={3}>
-                  <HStack hAlign="between" vAlign="center">
+                  <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                     <Text weight="semibold">ATS Compatibility Score</Text>
                     <Heading level={2}>{resumeResult.ats_score}/100</Heading>
                   </HStack>
@@ -288,9 +321,13 @@ export function AIStudioPage() {
                   </HStack>
                 </VStack>
               ) : (
-                <Text type="supporting" color="secondary">
-                  Run the analyzer to view your ATS compatibility score, strengths, and missing keywords.
-                </Text>
+                <EmptyState
+                  isCompact
+                  headingLevel={4}
+                  icon={<Icon icon={Sparkles} size="md" />}
+                  title="No ATS report generated yet"
+                  description="Choose a saved resume or paste resume text, then run AI Resume Analyzer."
+                />
               )}
             </VStack>
           </Card>
@@ -299,7 +336,7 @@ export function AIStudioPage() {
 
       {activeTab === 'jobs' && (
         <VStack gap={4}>
-          <HStack hAlign="between" vAlign="center">
+          <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
             <Text type="body">
               Compute personalized job match scores combining CGPA eligibility, skill weights, and career goals.
             </Text>
@@ -312,12 +349,40 @@ export function AIStudioPage() {
             />
           </HStack>
 
-          {recData && (
-            <Grid columns={{ minWidth: 320, max: 2, repeat: 'fit' }} gap={4}>
+          {fetchRecsMutation.isPending ? (
+            <Center padding={6}>
+              <Spinner size="md" label="Computing AI job matches..." />
+            </Center>
+          ) : !recData ? (
+            <Card padding={5}>
+              <EmptyState
+                icon={<Icon icon={Sparkles} size="lg" />}
+                title="Compute personalized AI job matches"
+                description="Rank open campus jobs by verified CGPA, skill overlap, and career goal."
+                actions={
+                  <Button
+                    label="Compute AI Job Matches"
+                    icon={<Icon icon={Sparkles} size="sm" />}
+                    variant="primary"
+                    onClick={() => fetchRecsMutation.mutate()}
+                  />
+                }
+              />
+            </Card>
+          ) : recData.recommendations.length === 0 ? (
+            <Card padding={5}>
+              <EmptyState
+                icon={<Icon icon={Sparkles} size="lg" />}
+                title="No matching jobs found"
+                description="No open roles currently match your profile. Update your skills or resume and try again."
+              />
+            </Card>
+          ) : (
+            <Grid columns={{ minWidth: 280, max: 2, repeat: 'fit' }} gap={4}>
               {recData.recommendations.map(rec => (
                 <Card key={rec.job_id} padding={4}>
                   <VStack gap={3}>
-                    <HStack hAlign="between" vAlign="center">
+                    <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                       <VStack gap={0}>
                         <Heading level={4}>{rec.title}</Heading>
                         <Text type="supporting" color="secondary">
@@ -359,14 +424,8 @@ export function AIStudioPage() {
                 value={gapRole}
                 onChange={setGapRole}
                 hasClear
-                width={280}
-                options={[
-                  { value: 'Full Stack Developer', label: 'Full Stack Developer' },
-                  { value: 'AI/ML Engineer', label: 'AI/ML Engineer' },
-                  { value: 'Backend Engineer', label: 'Backend Engineer' },
-                  { value: 'Data Analyst', label: 'Data Analyst' },
-                  { value: 'Cloud & DevOps Engineer', label: 'Cloud & DevOps Engineer' },
-                ]}
+                width={260}
+                options={careerGoalOptions}
               />
               <Button
                 label="Analyze Skill Gaps"
@@ -378,8 +437,28 @@ export function AIStudioPage() {
             </HStack>
           </Card>
 
-          {gapResult && (
-            <Grid columns={{ minWidth: 320, max: 2, repeat: 'fit' }} gap={4}>
+          {skillGapMutation.isPending ? (
+            <Center padding={6}>
+              <Spinner size="md" label="Analyzing skill gaps..." />
+            </Center>
+          ) : !gapResult ? (
+            <Card padding={5}>
+              <EmptyState
+                icon={<Icon icon={Sparkles} size="lg" />}
+                title="Run skill gap analysis"
+                description="Select a target career blueprint to evaluate your readiness score and weekly learning roadmap."
+                actions={
+                  <Button
+                    label="Analyze Skill Gaps"
+                    icon={<Icon icon={Sparkles} size="sm" />}
+                    variant="primary"
+                    onClick={() => skillGapMutation.mutate()}
+                  />
+                }
+              />
+            </Card>
+          ) : (
+            <Grid columns={{ minWidth: 280, max: 2, repeat: 'fit' }} gap={4}>
               <Card padding={5}>
                 <VStack gap={3}>
                   <Heading level={4}>
@@ -438,7 +517,7 @@ export function AIStudioPage() {
                 value={prepJobId}
                 onChange={setPrepJobId}
                 hasClear
-                width={260}
+                width={250}
                 options={jobs.map(j => ({ value: String(j.id), label: `${j.title} @ ${j.company_name}` }))}
               />
               <Selector
@@ -463,18 +542,38 @@ export function AIStudioPage() {
             </HStack>
           </Card>
 
-          {prepResult && (
+          {interviewPrepMutation.isPending ? (
+            <Center padding={6}>
+              <Spinner size="md" label="Generating interview prep kit..." />
+            </Center>
+          ) : !prepResult ? (
+            <Card padding={5}>
+              <EmptyState
+                icon={<Icon icon={Sparkles} size="lg" />}
+                title="Generate an interview prep kit"
+                description="Optionally pick an open campus job and interview round to generate tailored questions and talking points."
+                actions={
+                  <Button
+                    label="Generate Prep Kit"
+                    icon={<Icon icon={Sparkles} size="sm" />}
+                    variant="primary"
+                    onClick={() => interviewPrepMutation.mutate()}
+                  />
+                }
+              />
+            </Card>
+          ) : (
             <VStack gap={4}>
               <Banner
                 status="info"
                 title={`Prep Kit: ${prepResult.role} @ ${prepResult.company}`}
                 description={`Generated by ${prepResult.provider}. Checklist: ${prepResult.checklist.join(' | ')}`}
               />
-              <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={4}>
+              <Grid columns={{ minWidth: 280, max: 2, repeat: 'fit' }} gap={4}>
                 {prepResult.questions.map((q, idx) => (
                   <Card key={idx} padding={4}>
                     <VStack gap={2}>
-                      <HStack gap={2}>
+                      <HStack gap={2} wrap="wrap">
                         <Token label={q.category} size="sm" />
                         <Token label={q.difficulty} size="sm" />
                       </HStack>
@@ -496,21 +595,28 @@ export function AIStudioPage() {
         <Card padding={5}>
           <VStack gap={4}>
             <Heading level={4}>AI Career Assistant</Heading>
-            <VStack gap={3}>
-              {messages.map((m, idx) => (
-                <Card key={idx} padding={3} variant={m.sender === 'user' ? 'default' : 'muted'}>
-                  <VStack gap={1}>
-                    <HStack hAlign="between">
-                      <Text weight="semibold">
-                        {m.sender === 'user' ? 'You' : 'CareerBridge AI'}
-                      </Text>
-                      {m.provider && <Token label={m.provider} size="sm" />}
-                    </HStack>
-                    <Text type="body">{m.text}</Text>
-                  </VStack>
-                </Card>
-              ))}
-            </VStack>
+            <ScrollableArea
+              axis="block"
+              height={380}
+              label="Career Assistant conversation"
+              overscroll="contain"
+            >
+              <VStack gap={3}>
+                {messages.map((m, idx) => (
+                  <Card key={idx} padding={3} variant={m.sender === 'user' ? 'default' : 'muted'}>
+                    <VStack gap={1}>
+                      <HStack hAlign="between" wrap="wrap" gap={2}>
+                        <Text weight="semibold">
+                          {m.sender === 'user' ? 'You' : 'CareerBridge AI'}
+                        </Text>
+                        {m.provider && <Token label={m.provider} size="sm" />}
+                      </HStack>
+                      <Text type="body">{m.text}</Text>
+                    </VStack>
+                  </Card>
+                ))}
+              </VStack>
+            </ScrollableArea>
             <HStack gap={2} vAlign="end">
               <TextInput
                 label="Ask CareerBridge AI"
@@ -526,6 +632,7 @@ export function AIStudioPage() {
                 icon={<Icon icon={Send} size="sm" />}
                 variant="primary"
                 isLoading={chatMutation.isPending}
+                isDisabled={!chatInput.trim() || chatMutation.isPending}
                 onClick={handleSendChat}
               />
             </HStack>

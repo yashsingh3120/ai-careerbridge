@@ -1,0 +1,15 @@
+# Evidence Register
+
+Append-only record of proof behind completed work. The Office Director registers every verified result here; entries are never edited â€” corrections are new dated entries.
+
+| # | Date | Claim verified | Artifact / evidence | Verified by |
+|---|---|---|---|---|
+| 1 | 2026-12-06 | T1: `office/` initialized & baseline `npx astryx doctor --built src` run (26 pass, 2 warn, 0 fail) | [baseline-doctor.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/evidence/baseline-doctor.md) | Office Director |
+| 2 | 2026-12-06 | T2: PRD v1.0 drafted and verified against brief (F1-F9, 4 roles, 10 pages scoped) | [prd.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/prd.md) | Office Director |
+| 3 | 2026-12-06 | T3: UI/UX Audit & Spec covering OQ-2, all 10 pages, AppLayout, Dark/Light Recharts tokens, RBAC preservation | [audit-and-spec.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/design/audit-and-spec.md) | Office Director |
+| 4 | 2026-12-06 | T4: Tech Lead plan & OQ-1 root-cause proof (`@astryxdesign/cli` built-checks & Core CSS, 0 Tailwind classes in src/) | [plan.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/plan.md) | Office Director |
+| 5 | 2026-12-06 | T5: Director independent re-run of `npm run build` (0), `astryx doctor --built src` (28 pass, 0 warn), `doctor --built dist` (0 fail), Django `check`/`makemigrations`/`test` (16 OK) | [director-build-gate.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/evidence/director-build-gate.md) | Office Director |
+| 6 | 2026-12-06 | T6 (Pass 1): Independent QA executed 26 checks (20 pass, 1 fail: BUG-1 Medium; BUG-2 & BUG-3 Low; 5 blocked on Chrome/sandbox localhost) | [test-report.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/tests/test-report.md) | Office Director |
+| 7 | 2026-12-06 | T6-FIX: Director independent post-fix build & doctor re-run (`npm run build` 0, `doctor --built src` 28 pass / 0 warn, `dist` 0 fail) | [director-fix-gate.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/evidence/director-fix-gate.md) | Office Director |
+| 8 | 2026-12-06 | T6-RETEST: Independent QA retest verified BUG-1..3 Fixed & Verified (`21/21` executed checks pass, `0` fail, `0` open defects; `5` live browser cases blocked) | [test-report.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/tests/test-report.md) | Office Director |
+| 9 | 2026-12-06 | T7 + Final Backend Check: Tech Lead code review sign-off recorded in `plan.md`; Director verified Django `check`, `makemigrations --check --dry-run`, `test` (`16/16 OK`) | [plan.md](file:///c:/Users/rajpu/Downloads/collage%20project/office/projects/ai-careerbridge-astryx-upgrade/plan.md) | Office Director |

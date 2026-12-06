@@ -1,0 +1,11 @@
+=== Isolated API Edge-Case & Security Verification ===
+EDGE-01 Register unverified student -> 201, verified=False, status=PENDING, roll=PENDING-00010, req=(MCA2026-888,MCA,2026)
+EDGE-02 Unverified student apply -> elig=False, apply_status=400, detail={'eligibility': [ErrorDetail(string='Academic records are pending Placement Cell verification.', code='invalid'), ErrorDetail(string='Minimum CGPA required is 6.50 (yours: 0.00).', code='invalid'), ErrorDetail(string='Eligible departments: MCA, CSE, IT (verified: Unverified).', code='invalid')]}
+EDGE-03 Oversized (>5MB) PDF upload -> 400 {'file': [ErrorDetail(string='Resume PDF must not exceed 5 MB.', code='invalid')]}
+EDGE-04 Non-PDF upload -> 400 {'file': [ErrorDetail(string='Only PDF (.pdf) resume uploads are permitted.', code='invalid')]}
+EDGE-05 Valid PDF upload -> 201 extracted_len=37
+EDGE-06 Blank AI Career Assistant chat -> 400 {'detail': 'Message cannot be empty.'}
+EDGE-07 Officer verify_academic -> 200 is_verified=True
+EDGE-08 Apply + Withdraw + Duplicate Withdraw -> apply=201, wd1=200 (WITHDRAWN), wd2=400
+EDGE-09 Recruiter approval gate -> reg=201 (approval_pending=True), pre_approve_login=400, approve=200, post_approve_login=200
+ALL_ISOLATED_EDGE_CHECKS_PASSED=True

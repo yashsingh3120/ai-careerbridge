@@ -74,13 +74,34 @@ export function extractApiError(err: unknown, fallback: string): string {
 }
 
 export async function downloadAuthenticatedBlob(path: string, filename: string): Promise<void> {
-  const response = await api.get(path, { responseType: 'blob' });
-  const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.setAttribute('download', filename);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(blobUrl);
+  try {
+    const response = await api.get(path, { responseType: 'blob' });
+    const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  } catch (err: unknown) {
+    const response = (err as { response?: { data?: unknown } })?.response;
+    if (response?.data instanceof Blob) {
+      try {
+        const text = await response.data.text();
+        if (text) {
+          try {
+            response.data = JSON.parse(text);
+          } catch {
+            if (!text.trim().startsWith('<')) {
+              response.data = text;
+            }
+          }
+        }
+      } catch {
+        // Keep original blob error if reading fails
+      }
+    }
+    throw err;
+  }
 }

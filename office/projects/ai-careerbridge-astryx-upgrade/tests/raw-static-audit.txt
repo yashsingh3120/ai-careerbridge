@@ -1,0 +1,276 @@
+=== RETEST Static Audit across frontend/src ===
+
+--- PATTERN: <div ---
+AIStudioPage.tsx:303: <Divider />
+DashboardPage.tsx:322: <Divider />
+LoginPage.tsx:281: <Divider />
+ResumeSkillsPage.tsx:304: <Divider />
+ResumeSkillsPage.tsx:424: <Divider />
+
+--- PATTERN: <span ---
+NO MATCHES
+
+--- PATTERN: <input ---
+NO MATCHES
+
+--- PATTERN: <button ---
+AppLayout.tsx:163: <Button
+AdminPortalPage.tsx:184: <Button
+AdminPortalPage.tsx:214: <Button
+AdminPortalPage.tsx:275: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchStudents()} />
+AdminPortalPage.tsx:317: <Button
+AdminPortalPage.tsx:344: <Button
+AdminPortalPage.tsx:380: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchUsers()} />
+AdminPortalPage.tsx:485: <Button
+AdminPortalPage.tsx:491: <Button
+AIStudioPage.tsx:269: <Button
+AIStudioPage.tsx:343: <Button
+AIStudioPage.tsx:363: <Button
+AIStudioPage.tsx:430: <Button
+AIStudioPage.tsx:451: <Button
+AIStudioPage.tsx:535: <Button
+AIStudioPage.tsx:556: <Button
+AIStudioPage.tsx:630: <Button
+ApplicationsPage.tsx:182: <Button
+ApplicationsPage.tsx:192: <Button
+ApplicationsPage.tsx:209: <Button
+ApplicationsPage.tsx:278: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchApps()} />
+ApplicationsPage.tsx:303: <Button
+ApplicationsPage.tsx:331: <Button
+ApplicationsPage.tsx:383: <Button
+ApplicationsPage.tsx:389: <Button
+ApplicationsPage.tsx:454: <Button
+ApplicationsPage.tsx:460: <Button
+CompaniesPage.tsx:127: <Button
+CompaniesPage.tsx:166: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchCompanies()} />
+CompaniesPage.tsx:187: <Button
+CompaniesPage.tsx:196: <Button
+CompaniesPage.tsx:248: <Button
+CompaniesPage.tsx:254: <Button
+DashboardPage.tsx:178: <Button
+DashboardPage.tsx:184: <Button
+DashboardPage.tsx:192: <Button
+DashboardPage.tsx:217: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchAnalytics()} />
+DashboardPage.tsx:242: <Button
+DashboardPage.tsx:433: <Button label="View All" variant="ghost" size="sm" onClick={() => navigate('/jobs')} />
+DashboardPage.tsx:442: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchJobs()} />
+DashboardPage.tsx:457: <Button
+DashboardPage.tsx:480: <Button
+DashboardPage.tsx:494: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchApps()} />
+DashboardPage.tsx:509: <Button
+DrivesPage.tsx:136: <Button
+DrivesPage.tsx:152: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchDrives()} />
+DrivesPage.tsx:173: <Button
+DrivesPage.tsx:234: <Button
+DrivesPage.tsx:240: <Button
+JobsPage.tsx:178: <Button
+JobsPage.tsx:225: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchJobs()} />
+JobsPage.tsx:246: <Button
+JobsPage.tsx:304: <Button
+JobsPage.tsx:354: <Button
+JobsPage.tsx:360: <Button
+JobsPage.tsx:437: <Button
+JobsPage.tsx:443: <Button
+LoginPage.tsx:183: <Button
+LoginPage.tsx:270: <Button
+LoginPage.tsx:292: <Button
+ReportsNotificationsPage.tsx:125: <Button
+ReportsNotificationsPage.tsx:141: <Button
+ReportsNotificationsPage.tsx:157: <Button
+ReportsNotificationsPage.tsx:182: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchAnalytics()} />
+ReportsNotificationsPage.tsx:194: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchNotifs()} />
+ReportsNotificationsPage.tsx:254: <Button
+ReportsNotificationsPage.tsx:291: <Button
+ResumeSkillsPage.tsx:297: <Button
+ResumeSkillsPage.tsx:314: <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchSkills()} />
+ResumeSkillsPage.tsx:364: <Button
+ResumeSkillsPage.tsx:415: <Button
+ResumeSkillsPage.tsx:434: <Button
+ResumeSkillsPage.tsx:471: <Button
+
+--- PATTERN: <label ---
+NO MATCHES
+
+--- PATTERN: #[0-9a-fA-F]{3,8} ---
+NO MATCHES
+
+--- PATTERN: rgba\( ---
+NO MATCHES
+
+--- PATTERN: style=\{\{ ---
+NO MATCHES
+
+--- PATTERN: className= ---
+NO MATCHES
+
+--- PATTERN: variant="wash" ---
+NO MATCHES
+
+--- PATTERN: variant="section" ---
+NO MATCHES
+
+--- PATTERN: <Badge ---
+AppLayout.tsx:154: {unreadCount > 0 && <Badge label={unreadCount} variant="info" />}
+AppLayout.tsx:240: endContent={unreadCount > 0 ? <Badge label={unreadCount} /> : undefined}
+CompaniesPage.tsx:108: renderCell: row => <Badge label={row.open_jobs_count} />,
+DashboardPage.tsx:139: <Badge label={row.applications_count} />
+DrivesPage.tsx:113: renderCell: row => <Badge label={row.jobs_count} />,
+
+--- PATTERN: useToast ---
+AdminPortalPage.tsx:19: import { useToast } from '@astryxdesign/core/Toast';
+AdminPortalPage.tsx:27: const toast = useToast();
+ApplicationsPage.tsx:19: import { useToast } from '@astryxdesign/core/Toast';
+ApplicationsPage.tsx:39: const toast = useToast();
+CompaniesPage.tsx:19: import { useToast } from '@astryxdesign/core/Toast';
+CompaniesPage.tsx:29: const toast = useToast();
+DashboardPage.tsx:18: import { useToast } from '@astryxdesign/core/Toast';
+DashboardPage.tsx:52: const toast = useToast();
+DrivesPage.tsx:20: import { useToast } from '@astryxdesign/core/Toast';
+DrivesPage.tsx:30: const toast = useToast();
+JobsPage.tsx:18: import { useToast } from '@astryxdesign/core/Toast';
+JobsPage.tsx:28: const toast = useToast();
+ReportsNotificationsPage.tsx:13: import { useToast } from '@astryxdesign/core/Toast';
+ReportsNotificationsPage.tsx:31: const toast = useToast();
+ResumeSkillsPage.tsx:19: import { useToast } from '@astryxdesign/core/Toast';
+ResumeSkillsPage.tsx:32: const toast = useToast();
+
+--- PATTERN: interface\s ---
+AppLayout.tsx:43: interface AppLayoutProps {
+AuthContext.tsx:5: interface AuthState {
+AuthContext.tsx:12: export interface RegisterResult {
+AuthContext.tsx:17: interface AuthContextValue extends AuthState {
+AIStudioPage.tsx:26: interface ResumeAnalysisResult {
+AIStudioPage.tsx:36: interface JobRecommendation {
+AIStudioPage.tsx:49: interface SkillGapResult {
+AIStudioPage.tsx:58: interface InterviewPrepResult {
+
+--- PATTERN: Selector ---
+AdminPortalPage.tsx:12: import { Selector } from '@astryxdesign/core/Selector';
+AdminPortalPage.tsx:288: <Selector
+AdminPortalPage.tsx:472: <Selector
+AIStudioPage.tsx:13: import { Selector } from '@astryxdesign/core/Selector';
+AIStudioPage.tsx:254: <Selector
+AIStudioPage.tsx:422: <Selector
+AIStudioPage.tsx:515: <Selector
+AIStudioPage.tsx:523: <Selector
+ApplicationsPage.tsx:12: import { Selector } from '@astryxdesign/core/Selector';
+ApplicationsPage.tsx:261: <Selector
+ApplicationsPage.tsx:369: <Selector
+ApplicationsPage.tsx:412: <Selector
+CompaniesPage.tsx:12: import { Selector } from '@astryxdesign/core/Selector';
+CompaniesPage.tsx:145: <Selector
+CompaniesPage.tsx:229: <Selector
+DrivesPage.tsx:13: import { Selector } from '@astryxdesign/core/Selector';
+DrivesPage.tsx:200: <Selector
+DrivesPage.tsx:209: <Selector
+JobsPage.tsx:12: import { Selector } from '@astryxdesign/core/Selector';
+JobsPage.tsx:204: <Selector
+JobsPage.tsx:335: <Selector
+JobsPage.tsx:393: <Selector
+JobsPage.tsx:401: <Selector
+JobsPage.tsx:427: <Selector
+LoginPage.tsx:11: import { Selector } from '@astryxdesign/core/Selector';
+LoginPage.tsx:221: <Selector
+ResumeSkillsPage.tsx:13: import { Selector } from '@astryxdesign/core/Selector';
+ResumeSkillsPage.tsx:343: <Selector
+ResumeSkillsPage.tsx:351: <Selector
+
+--- PATTERN: Card ---
+AppLayout.tsx:8: import { Card } from '@astryxdesign/core/Card';
+AppLayout.tsx:75: <Card padding={2} variant="muted" width="100%">
+AppLayout.tsx:92: </Card>
+chartTheme.ts:46: export const RECHARTS_PIE_STROKE = 'var(--color-background-card)';
+AdminPortalPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+AdminPortalPage.tsx:279: <Card padding={4}>
+AdminPortalPage.tsx:300: </Card>
+AdminPortalPage.tsx:301: <Card padding={4}>
+AdminPortalPage.tsx:331: </Card>
+AdminPortalPage.tsx:353: <Card padding={4}>
+AdminPortalPage.tsx:367: </Card>
+AdminPortalPage.tsx:384: <Card padding={4}>
+AdminPortalPage.tsx:398: </Card>
+AIStudioPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+AIStudioPage.tsx:249: <Card padding={5}>
+AIStudioPage.tsx:277: </Card>
+AIStudioPage.tsx:279: <Card padding={5}>
+AIStudioPage.tsx:333: </Card>
+AIStudioPage.tsx:357: <Card padding={5}>
+AIStudioPage.tsx:371: </Card>
+AIStudioPage.tsx:373: <Card padding={5}>
+AIStudioPage.tsx:379: </Card>
+AIStudioPage.tsx:383: <Card key={rec.job_id} padding={4}>
+AIStudioPage.tsx:411: </Card>
+AIStudioPage.tsx:420: <Card padding={4}>
+AIStudioPage.tsx:438: </Card>
+AIStudioPage.tsx:445: <Card padding={5}>
+AIStudioPage.tsx:459: </Card>
+AIStudioPage.tsx:462: <Card padding={5}>
+AIStudioPage.tsx:487: </Card>
+AIStudioPage.tsx:489: <Card padding={5}>
+AIStudioPage.tsx:493: <Card key={i} padding={3} variant="muted">
+AIStudioPage.tsx:502: </Card>
+AIStudioPage.tsx:505: </Card>
+AIStudioPage.tsx:513: <Card padding={4}>
+AIStudioPage.tsx:543: </Card>
+AIStudioPage.tsx:550: <Card padding={5}>
+AIStudioPage.tsx:564: </Card>
+AIStudioPage.tsx:574: <Card key={idx} padding={4}>
+AIStudioPage.tsx:586: </Card>
+AIStudioPage.tsx:595: <Card padding={5}>
+AIStudioPage.tsx:606: <Card key={idx} padding={3} variant={m.sender === 'user' ? 'default' : 'muted'}>
+AIStudioPage.tsx:616: </Card>
+AIStudioPage.tsx:640: </Card>
+ApplicationsPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+ApplicationsPage.tsx:283: <Card padding={4}>
+ApplicationsPage.tsx:316: </Card>
+ApplicationsPage.tsx:318: <Card padding={4}>
+ApplicationsPage.tsx:355: </Card>
+CompaniesPage.tsx:6: import { Card } from '@astryxdesign/core/Card';
+CompaniesPage.tsx:136: <Card padding={4}>
+CompaniesPage.tsx:157: </Card>
+CompaniesPage.tsx:171: <Card padding={4}>
+CompaniesPage.tsx:208: </Card>
+DashboardPage.tsx:7: import { Card } from '@astryxdesign/core/Card';
+DashboardPage.tsx:261: <Card padding={4}>
+DashboardPage.tsx:278: </Card>
+DashboardPage.tsx:280: <Card padding={4}>
+DashboardPage.tsx:290: </Card>
+DashboardPage.tsx:292: <Card padding={4}>
+DashboardPage.tsx:302: </Card>
+DashboardPage.tsx:304: <Card padding={4}>
+DashboardPage.tsx:319: </Card>
+DashboardPage.tsx:325: <Card padding={5}>
+DashboardPage.tsx:380: </Card>
+DashboardPage.tsx:382: <Card padding={5}>
+DashboardPage.tsx:425: </Card>
+DashboardPage.tsx:429: <Card padding={5}>
+DashboardPage.tsx:474: </Card>
+DashboardPage.tsx:476: <Card padding={5}>
+DashboardPage.tsx:526: </Card>
+DrivesPage.tsx:6: import { Card } from '@astryxdesign/core/Card';
+DrivesPage.tsx:157: <Card padding={4}>
+DrivesPage.tsx:185: </Card>
+JobsPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+JobsPage.tsx:195: <Card padding={4}>
+JobsPage.tsx:216: </Card>
+JobsPage.tsx:235: <Card padding={6}>
+JobsPage.tsx:257: </Card>
+JobsPage.tsx:261: <Card key={job.id} padding={5}>
+JobsPage.tsx:314: </Card>
+LoginPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+LoginPage.tsx:142: <Card padding={6} width="100%">
+LoginPage.tsx:310: </Card>
+ReportsNotificationsPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+ReportsNotificationsPage.tsx:200: <Card padding={5}>
+ReportsNotificationsPage.tsx:248: </Card>
+ReportsNotificationsPage.tsx:250: <Card padding={5}>
+ReportsNotificationsPage.tsx:279: <Card key={n.id} padding={3} variant={n.is_read ? 'muted' : 'default'}>
+ReportsNotificationsPage.tsx:301: </Card>
+ReportsNotificationsPage.tsx:306: </Card>
+ResumeSkillsPage.tsx:5: import { Card } from '@astryxdesign/core/Card';
+ResumeSkillsPage.tsx:241: <Card padding={5}>
+ResumeSkillsPage.tsx:373: </Card>
+ResumeSkillsPage.tsx:375: <Card padding={5}>
+ResumeSkillsPage.tsx:458: <Card key={res.id} padding={3} variant="muted">
+ResumeSkillsPage.tsx:491: </Card>
+ResumeSkillsPage.tsx:496: </Card>

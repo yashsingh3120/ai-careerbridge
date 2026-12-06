@@ -49,6 +49,7 @@ export function LoginPage() {
 
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (submitting) return;
     setError(null);
     setInfoNotice(null);
     setSubmitting(true);
@@ -68,6 +69,7 @@ export function LoginPage() {
   };
 
   const handleQuickLogin = async (email: string, pass: string) => {
+    if (submitting) return;
     setIdentifier(email);
     setPassword(pass);
     setError(null);
@@ -90,6 +92,7 @@ export function LoginPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     setInfoNotice(null);
     setSubmitting(true);
@@ -124,7 +127,7 @@ export function LoginPage() {
   };
 
   return (
-    <Center padding={6} role="main">
+    <Center padding={4} minHeight="100dvh" role="main">
       <VStack gap={5} maxWidth={480} width="100%">
         <VStack gap={2} hAlign="center">
           <HStack gap={2} vAlign="center">
@@ -138,13 +141,21 @@ export function LoginPage() {
 
         <Card padding={6} width="100%">
           <VStack gap={4}>
-            <TabList value={mode} onChange={setMode} layout="fill">
+            <TabList
+              value={mode}
+              onChange={nextMode => {
+                setMode(nextMode);
+                setError(null);
+                setInfoNotice(null);
+              }}
+              layout="fill"
+            >
               <Tab label="Sign In" value="login" />
               <Tab label="Create Account" value="register" />
             </TabList>
 
             {error && (
-              <Banner status="error" title="Authentication Error" description={error} />
+              <Banner status="error" role="alert" title="Authentication Error" description={error} />
             )}
 
             {infoNotice && (
@@ -181,7 +192,7 @@ export function LoginPage() {
             ) : (
               <form onSubmit={handleRegister}>
                 <VStack gap={3}>
-                  <Grid columns={2} gap={3}>
+                  <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
                     <TextInput
                       label="First Name"
                       value={regFirstName}
@@ -210,8 +221,7 @@ export function LoginPage() {
                   <Selector
                     label="Account Role"
                     value={regRole}
-                    onChange={v => setRegRole(v ?? 'STUDENT')}
-                    hasClear
+                    onChange={setRegRole}
                     options={[
                       { value: 'STUDENT', label: 'Student' },
                       { value: 'RECRUITER', label: 'Company Recruiter' },
@@ -224,7 +234,7 @@ export function LoginPage() {
                         title="Academic Verification Required"
                         description="Any roll number, department, or graduation year entered here is stored as a request for Placement Cell verification. Official eligibility remains pending until verified."
                       />
-                      <Grid columns={2} gap={3}>
+                      <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
                         <TextInput
                           label="Requested Roll Number"
                           value={regRoll}
@@ -277,13 +287,14 @@ export function LoginPage() {
                   Quick Demo Login (Seeded Accounts)
                 </Text>
               </HStack>
-              <Grid columns={2} gap={2}>
+              <Grid columns={{ minWidth: 160, max: 2, repeat: 'fit' }} gap={2}>
                 {DEMO_ACCOUNTS.map(acc => (
                   <Button
                     key={acc.email}
                     label={acc.label}
                     variant="secondary"
                     size="sm"
+                    isDisabled={submitting}
                     onClick={() => handleQuickLogin(acc.email, acc.pass)}
                   />
                 ))}

@@ -1,0 +1,11 @@
+=== RETEST API Matrix & Bug Regression Verification (Isolated Test DB) ===
+RETEST-01 Health=200, InvalidToken=401
+RETEST-02 Login STUDENT -> 200
+RETEST-02 Login RECRUITER -> 200
+RETEST-02 Login PLACEMENT_OFFICER -> 200
+RETEST-02 Login SUPER_ADMIN -> 200
+RETEST-03 BUG-1 Reports: STUDENT/OFFICER/SUPER_ADMIN readiness PDF=200, RECRUITER summary PDF=200 & scoped student_id PDF=200
+RETEST-04 BUG-2 Unverified student /auth/register/ & /auth/me/ expose requested_* fields cleanly
+RETEST-05 BUG-3 Unlinked recruiter create company -> /auth/me/ returns updated company & company_name
+RETEST-06 Student RBAC (403s), empty search (0), blank AI chat (400), custom skill-gap (200) passed
+RETEST_API_MATRIX_COMPLETED=True

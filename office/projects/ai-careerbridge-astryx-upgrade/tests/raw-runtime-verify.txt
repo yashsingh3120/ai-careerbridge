@@ -1,0 +1,13 @@
+=== Live HTTP & Browser Runtime Verification ===
+SERVERS_UP: django=False (status=400 body='Direct IP access is not allowed\n'), vite=False (status=403 body='Port 5173 not allowed for HTTP\n')
+DJ_LOG: 
+VT_LOG: 
+> ai-careerbridge-frontend@1.0.0 dev
+> vite --host localhost --port 5173
+
+[2m12:46:04 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because vite config has changed
+
+  [32m[1mVITE[22m v6.4.6[39m  [2mready in [0m[1m861[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+

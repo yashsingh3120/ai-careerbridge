@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
@@ -24,7 +27,7 @@ export function AdminPortalPage() {
   const toast = useToast();
   const [tab, setTab] = useState('students');
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState<string | null>('');
+  const [deptFilter, setDeptFilter] = useState<string | null>(null);
   const [editingStudent, setEditingStudent] = useState<StudentProfile | null>(null);
   const [verRoll, setVerRoll] = useState('');
   const [verDept, setVerDept] = useState('');
@@ -40,6 +43,7 @@ export function AdminPortalPage() {
     isLoading: loadingStudents,
     isError: errStudents,
     error: studentsErr,
+    refetch: refetchStudents,
   } = useQuery({
     queryKey: ['admin-students', search, deptFilter],
     queryFn: async () => {
@@ -50,12 +54,24 @@ export function AdminPortalPage() {
     },
   });
 
-  const { data: recruiters = [], isLoading: loadingRecruiters } = useQuery({
+  const {
+    data: recruiters = [],
+    isLoading: loadingRecruiters,
+    isError: errRecruiters,
+    error: recruitersErr,
+    refetch: refetchRecruiters,
+  } = useQuery({
     queryKey: ['admin-recruiters'],
     queryFn: async () => unwrapResults<RecruiterProfile>((await api.get('/auth/recruiters/')).data),
   });
 
-  const { data: users = [], isLoading: loadingUsers } = useQuery({
+  const {
+    data: users = [],
+    isLoading: loadingUsers,
+    isError: errUsers,
+    error: usersErr,
+    refetch: refetchUsers,
+  } = useQuery({
     queryKey: ['admin-users'],
     queryFn: async () => unwrapResults<User>((await api.get('/auth/users/')).data),
   });
@@ -81,8 +97,8 @@ export function AdminPortalPage() {
     mutationFn: async () => {
       if (!editingStudent) return;
       return api.post(`/auth/students/${editingStudent.id}/verify_academic/`, {
-        roll_number: verRoll,
-        department: verDept,
+        roll_number: verRoll.trim(),
+        department: verDept.trim(),
         graduation_year: verGradYear,
         cgpa: verCgpa,
         backlogs: verBacklogs,
@@ -116,7 +132,16 @@ export function AdminPortalPage() {
     setVerBacklogs(student.backlogs || 0);
     setVerTenth(Number(student.tenth_percentage || 0));
     setVerTwelfth(Number(student.twelfth_percentage || 0));
-    setVerStatus(student.is_academic_verified ? 'VERIFIED' : 'VERIFIED');
+    setVerStatus(
+      student.academic_verification_status === 'PENDING'
+        ? 'VERIFIED'
+        : student.academic_verification_status,
+    );
+  };
+
+  const closeVerifyModal = () => {
+    if (verifyStudentMutation.isPending) return;
+    setEditingStudent(null);
   };
 
   const studentColumns: TableColumn<StudentProfile>[] = [
@@ -190,6 +215,11 @@ export function AdminPortalPage() {
           label={row.is_approved ? 'Revoke' : 'Approve'}
           size="sm"
           variant="secondary"
+          isLoading={
+            toggleRecruiterApproval.isPending &&
+            toggleRecruiterApproval.variables?.id === row.id
+          }
+          isDisabled={toggleRecruiterApproval.isPending}
           onClick={() => toggleRecruiterApproval.mutate(row)}
         />
       ),
@@ -213,6 +243,8 @@ export function AdminPortalPage() {
     },
   ];
 
+  const hasStudentFilters = Boolean(search || deptFilter);
+
   return (
     <VStack gap={5}>
       <VStack gap={1}>
@@ -225,14 +257,6 @@ export function AdminPortalPage() {
         </Text>
       </VStack>
 
-      {errStudents && (
-        <Banner
-          status="error"
-          title="Unable to load directory"
-          description={extractApiError(studentsErr, 'Failed to fetch directory records.')}
-        />
-      )}
-
       <TabList value={tab} onChange={setTab}>
         <Tab label={`Students (${students.length})`} value="students" />
         <Tab label={`Recruiters (${recruiters.length})`} value="recruiters" />
@@ -241,35 +265,66 @@ export function AdminPortalPage() {
 
       {tab === 'students' && (
         <VStack gap={4}>
+          {errStudents && (
+            <Banner
+              status="error"
+              role="alert"
+              title="Unable to load students"
+              description={extractApiError(studentsErr, 'Failed to fetch student directory.')}
+              endContent={
+                <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchStudents()} />
+              }
+            />
+          )}
           <Card padding={4}>
-            <HStack gap={3} wrap="wrap">
+            <Grid columns={{ minWidth: 200, max: 2, repeat: 'fit' }} gap={3}>
               <TextInput
                 label="Search students"
                 value={search}
                 onChange={setSearch}
                 placeholder="Name or Roll No..."
                 hasClear
-                width={260}
               />
               <Selector
                 label="Department"
                 value={deptFilter}
                 onChange={setDeptFilter}
                 hasClear
-                width={180}
                 options={[
                   { value: 'MCA', label: 'MCA' },
                   { value: 'CSE', label: 'CSE' },
                   { value: 'IT', label: 'IT' },
                 ]}
               />
-            </HStack>
+            </Grid>
           </Card>
           <Card padding={4}>
             {loadingStudents ? (
-              <Text type="supporting" color="secondary">
-                Loading students...
-              </Text>
+              <Center padding={6}>
+                <Spinner size="md" label="Loading students..." />
+              </Center>
+            ) : students.length === 0 ? (
+              <EmptyState
+                icon={<Icon icon={ShieldCheck} size="lg" />}
+                title="No student records found"
+                description={
+                  hasStudentFilters
+                    ? 'Try clearing your search or department filter.'
+                    : 'Registered students will appear here for academic verification.'
+                }
+                actions={
+                  hasStudentFilters ? (
+                    <Button
+                      label="Clear Filters"
+                      variant="secondary"
+                      onClick={() => {
+                        setSearch('');
+                        setDeptFilter(null);
+                      }}
+                    />
+                  ) : undefined
+                }
+              />
             ) : (
               <Table<StudentProfile> data={students} columns={studentColumns} idKey="id" isStriped />
             )}
@@ -278,32 +333,75 @@ export function AdminPortalPage() {
       )}
 
       {tab === 'recruiters' && (
-        <Card padding={4}>
-          {loadingRecruiters ? (
-            <Text type="supporting" color="secondary">
-              Loading recruiters...
-            </Text>
-          ) : (
-            <Table<RecruiterProfile> data={recruiters} columns={recruiterColumns} idKey="id" isStriped />
+        <VStack gap={4}>
+          {errRecruiters && (
+            <Banner
+              status="error"
+              role="alert"
+              title="Unable to load recruiters"
+              description={extractApiError(recruitersErr, 'Failed to fetch recruiter directory.')}
+              endContent={
+                <Button
+                  label="Retry"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => refetchRecruiters()}
+                />
+              }
+            />
           )}
-        </Card>
+          <Card padding={4}>
+            {loadingRecruiters ? (
+              <Center padding={6}>
+                <Spinner size="md" label="Loading recruiters..." />
+              </Center>
+            ) : recruiters.length === 0 ? (
+              <EmptyState
+                icon={<Icon icon={ShieldCheck} size="lg" />}
+                title="No recruiter accounts yet"
+                description="Company recruiters registering for campus hiring will appear here for approval."
+              />
+            ) : (
+              <Table<RecruiterProfile> data={recruiters} columns={recruiterColumns} idKey="id" isStriped />
+            )}
+          </Card>
+        </VStack>
       )}
 
       {tab === 'users' && (
-        <Card padding={4}>
-          {loadingUsers ? (
-            <Text type="supporting" color="secondary">
-              Loading users...
-            </Text>
-          ) : (
-            <Table<User> data={users} columns={userColumns} idKey="id" isStriped />
+        <VStack gap={4}>
+          {errUsers && (
+            <Banner
+              status="error"
+              role="alert"
+              title="Unable to load system users"
+              description={extractApiError(usersErr, 'Failed to fetch system user accounts.')}
+              endContent={
+                <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchUsers()} />
+              }
+            />
           )}
-        </Card>
+          <Card padding={4}>
+            {loadingUsers ? (
+              <Center padding={6}>
+                <Spinner size="md" label="Loading users..." />
+              </Center>
+            ) : users.length === 0 ? (
+              <EmptyState
+                icon={<Icon icon={ShieldCheck} size="lg" />}
+                title="No system users found"
+                description="System user accounts will appear here."
+              />
+            ) : (
+              <Table<User> data={users} columns={userColumns} idKey="id" isStriped />
+            )}
+          </Card>
+        </VStack>
       )}
 
       <Dialog
         isOpen={Boolean(editingStudent)}
-        onOpenChange={open => !open && setEditingStudent(null)}
+        onOpenChange={open => !open && closeVerifyModal()}
         width={520}
         purpose="form"
       >
@@ -313,7 +411,8 @@ export function AdminPortalPage() {
               ? `Verify Academic Record: ${editingStudent.user.full_name}`
               : 'Verify Academic Record'
           }
-          onOpenChange={open => !open && setEditingStudent(null)}
+          onOpenChange={open => !open && closeVerifyModal()}
+          hasDivider
         />
         <VStack gap={3} padding={4}>
           {editingStudent && (
@@ -323,11 +422,11 @@ export function AdminPortalPage() {
               {editingStudent.requested_graduation_year ?? 'None'}
             </Text>
           )}
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Official Roll Number" value={verRoll} onChange={setVerRoll} isRequired />
             <TextInput label="Official Department" value={verDept} onChange={setVerDept} isRequired />
           </Grid>
-          <Grid columns={3} gap={3}>
+          <Grid columns={{ minWidth: 140, max: 3, repeat: 'fit' }} gap={3}>
             <NumberInput
               label="Graduation Year"
               value={verGradYear}
@@ -353,7 +452,7 @@ export function AdminPortalPage() {
               isIntegerOnly
             />
           </Grid>
-          <Grid columns={3} gap={3}>
+          <Grid columns={{ minWidth: 140, max: 3, repeat: 'fit' }} gap={3}>
             <NumberInput
               label="10th %"
               value={verTenth}
@@ -382,12 +481,23 @@ export function AdminPortalPage() {
               ]}
             />
           </Grid>
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setEditingStudent(null)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={verifyStudentMutation.isPending}
+              onClick={closeVerifyModal}
+            />
             <Button
               label="Save & Update"
               variant="primary"
               isLoading={verifyStudentMutation.isPending}
+              isDisabled={
+                !verRoll.trim() ||
+                !verDept.trim() ||
+                !verStatus ||
+                verifyStudentMutation.isPending
+              }
               onClick={() => verifyStudentMutation.mutate()}
             />
           </HStack>

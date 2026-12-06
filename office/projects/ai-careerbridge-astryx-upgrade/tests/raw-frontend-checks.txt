@@ -1,0 +1,265 @@
+=== RETEST npm run build ===
+
+> ai-careerbridge-frontend@1.0.0 build
+> tsc -b && vite build
+
+[36mvite v6.4.6 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 5206 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                                          [39m[1m[2m    0.44 kB[22m[1m[22m[2m │ gzip:   0.30 kB[22m
+[2mdist/[22m[32massets/figtree-latin-ext-500-normal-Du0rIuHj.woff2  [39m[1m[2m    6.16 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-ext-700-normal-CS4sQkGV.woff2  [39m[1m[2m    6.17 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-ext-400-normal-CXAzuTZb.woff2  [39m[1m[2m    6.19 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-ext-600-normal-DJlfifZj.woff2  [39m[1m[2m    6.24 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-700-normal-th6qEP7c.woff2      [39m[1m[2m   11.38 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-400-normal-g7Dtegnw.woff2      [39m[1m[2m   11.38 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-500-normal-BWnGEVsr.woff2      [39m[1m[2m   11.43 kB[22m[1m[22m
+[2mdist/[22m[32massets/figtree-latin-600-normal-Cv_xCTDl.woff2      [39m[1m[2m   11.54 kB[22m[1m[22m
+[2mdist/[22m[35massets/index-pQkasL7U.css                           [39m[1m[2m  352.03 kB[22m[1m[22m[2m │ gzip:  55.90 kB[22m
+[2mdist/[22m[36massets/ProgressBarMarkTooltip-BffXWV2s.js           [39m[1m[2m    0.18 kB[22m[1m[22m[2m │ gzip:   0.16 kB[22m
+[2mdist/[22m[36massets/MenuBottomSheet-BEhkPRNb.js                  [39m[1m[2m    0.68 kB[22m[1m[22m[2m │ gzip:   0.43 kB[22m
+[2mdist/[22m[36massets/resolveSnapPoint-BGh-6d3m.js                 [39m[1m[2m    1.11 kB[22m[1m[22m[2m │ gzip:   0.65 kB[22m
+[2mdist/[22m[36massets/cutText-BkKF62cU.js                          [39m[1m[2m    1.37 kB[22m[1m[22m[2m │ gzip:   0.75 kB[22m
+[2mdist/[22m[36massets/SelectorBottomSheetFrame-DAE1yHb5.js         [39m[1m[2m    3.36 kB[22m[1m[22m[2m │ gzip:   1.61 kB[22m
+[2mdist/[22m[36massets/MobileNav-3hI5AK3d.js                        [39m[1m[2m    5.33 kB[22m[1m[22m[2m │ gzip:   2.73 kB[22m
+[2mdist/[22m[36massets/MenuBottomSheetActionList-BVoktp2S.js        [39m[1m[2m   22.34 kB[22m[1m[22m[2m │ gzip:   9.48 kB[22m
+[2mdist/[22m[36massets/SwipeActionsLayer-C-8zIv_J.js                [39m[1m[2m   24.12 kB[22m[1m[22m[2m │ gzip:   9.41 kB[22m
+[2mdist/[22m[36massets/BottomSheet-BD22aqg3.js                      [39m[1m[2m   58.83 kB[22m[1m[22m[2m │ gzip:  20.33 kB[22m
+[2mdist/[22m[36massets/index-DRrBe9YW.js                            [39m[1m[33m1,908.34 kB[39m[22m[2m │ gzip: 592.07 kB[22m
+node.exe : [33m
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([33m:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: 
+https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 24.74s[39m
+
+build_exit=0
+
+=== RETEST astryx doctor --built src (node CLI) ===
+astryx doctor
+Each check: status, id, label, message, fix
+
+[ok]    node-version - Node.js version - Node v24.17.0 meets the minimum (>=22.13.0).
+[ok]    core-installed - @astryxdesign/core installed - @astryxdesign/core resolved (v0.7.18).
+[ok]    core-stylesheets - Core's component styles loaded - src\main.tsx loads @astryxdesign/core/astryx.css, Core's
+        component styles.
+[ok]    version-alignment - @astryxdesign/core <-> @astryxdesign/cli alignment - @astryxdesign/core v0.7.18 is in step
+        with @astryxdesign/cli v0.7.18.
+[ok]    themes - Theme packages - App themes come from the generated theme module, and every theme check passes.
+[ok]    theme-owners - Theme owners and built imports - 1 added theme resolve to built modules and stylesheets, every
+        built module loads, and every relative import of a package theme names a file its package ships.
+[ok]    theme-module - Generated theme module - astryx-themes.ts has the generated marker and exactly matches its
+        record.
+[ok]    theme-module-import - App imports the theme module - Project source imports astryx-themes.ts.
+[ok]    theme-stylesheet-imports - Built theme stylesheet imports - Every added built module import is paired with its
+        stylesheet import.
+[ok]    theme-local-builds - Local theme build freshness - No added local themes need a freshness check.
+[ok]    theme-setting-effects - Theme settings that show - No added local themes to check.
+[ok]    theme-private-variables - Private theme variables - No added theme input sets a private --_* variable directly.
+[ok]    theme-core-peers - Theme Core peer compatibility - Every added package theme accepts the installed
+        @astryxdesign/core version.
+[ok]    theme-default - Default added theme - Default theme "neutral" is added.
+[ok]    theme-fonts - Theme font loading - Every named non-system font is loaded by an @font-face rule or a font service
+        URL that names it.
+[ok]    theme-global-rules - Cross-theme global CSS rules - No added themes write different rules for the same selector
+        outside their own scope.
+[info]  config - astryx.config.mjs - No astryx.config.mjs found - using defaults.
+[info]  implicit-integrations - Implicitly linked integrations - None - no installed dependency ships an
+        astryx.integration.* manifest.
+[info]  configured-integrations - Configured integrations - No integration is named in astryx.config.
+[info]  provider-identity - Integration provider identity - None - no loaded integration has a provider identity.
+[info]  integration-issues - Integration contributions - No integration is loaded, so there are no integration
+        contributions to check.
+[ok]    button-actions - Button actions - No Astryx button that does nothing when pressed (21 source files read).
+[ok]    core-props - Core props - No prop was found that a Core component does not take (1850 props read).
+[ok]    agent-docs - AI agent docs - Astryx agent docs section present in AGENTS.md.
+[ok]    peer-deps - @astryxdesign/core peer dependencies - All peer dependencies satisfied (@stylexjs/stylex, react,
+        react-dom).
+[info]  package-manager - Package manager - Detected package manager: npm.
+[info]  cli-command - CLI command - No loaded integration declares a cliCommand, so printed commands start with `npx
+        astryx`.
+[info]  newest-release - Newest release - Newest release unknown: no update check recorded here. Only a copy installed
+        for the computer checks, daily in the background after a command; a project's copy changes only when the project
+        upgrades it; a tool running its own copy picks its release.
+[ok]    cli-on-path - `astryx` on the search path - `astryx` runs C:\Users\rajpu\AppData\Roaming\npm\astryx.cmd (CLI
+        0.7.18).
+[info]  computer-integrations - Integrations installed for this computer - No integration installed for this computer is
+        missing from this project.
+[ok]    authoring-docs - Authoring docs - All 20 authoring schemas are readable in `npx astryx docs
+        authoring/field-reference`.
+[ok]    cli-docs - CLI docs - All 104 CLI docs are readable: 84 in the `npx astryx docs cli` tree and 20 in `npx astryx
+        docs authoring/field-reference`.
+[ok]    docs-tree - Docs tree - The docs tree has 205 docs in 33 sections (14 at the top), each at one route.
+[ok]    docs-progressive-disclosure - Documentation navigation and size - 121 topics: every section index and section
+        fits in one 32 KB read.
+[ok]    built-astryx-usage - Built output uses Astryx - Read 17 source files and 0 built files: 186 imports from
+        @astryxdesign/core in 13 files; 686 component uses.
+[ok]    built-astryx-styles - Built output carries Core's component styles - main.tsx imports
+        @astryxdesign/core/astryx.css, Core's component styles, so a build of it carries them.
+[ok]    built-astryx-purity - Source uses Astryx well - 14 source files with JSX: no raw element Astryx has a component
+        for, no hand-drawn or library icon, and no custom styling.
+
+summary
+pass: 28, warn: 0, fail: 0, info: 9
+
+All checks passed. Your Astryx setup looks healthy.
+
+doctor_src_exit=0
+
+=== RETEST npx astryx doctor --built dist ===
+astryx doctor
+Each check: status, id, label, message, fix
+
+[ok]    node-version - Node.js version - Node v24.17.0 meets the minimum (>=22.13.0).
+[ok]    core-installed - @astryxdesign/core installed - @astryxdesign/core resolved (v0.7.18).
+[ok]    core-stylesheets - Core's component styles loaded - src\main.tsx loads @astryxdesign/core/astryx.css, Core's
+        component styles.
+[ok]    version-alignment - @astryxdesign/core <-> @astryxdesign/cli alignment - @astryxdesign/core v0.7.18 is in step
+        with @astryxdesign/cli v0.7.18.
+[ok]    themes - Theme packages - App themes come from the generated theme module, and every theme check passes.
+[ok]    theme-owners - Theme owners and built imports - 1 added theme resolve to built modules and stylesheets, every
+        built module loads, and every relative import of a package theme names a file its package ships.
+[ok]    theme-module - Generated theme module - astryx-themes.ts has the generated marker and exactly matches its
+        record.
+[ok]    theme-module-import - App imports the theme module - Project source imports astryx-themes.ts.
+[ok]    theme-stylesheet-imports - Built theme stylesheet imports - Every added built module import is paired with its
+        stylesheet import.
+[ok]    theme-local-builds - Local theme build freshness - No added local themes need a freshness check.
+[ok]    theme-setting-effects - Theme settings that show - No added local themes to check.
+[ok]    theme-private-variables - Private theme variables - No added theme input sets a private --_* variable directly.
+[ok]    theme-core-peers - Theme Core peer compatibility - Every added package theme accepts the installed
+        @astryxdesign/core version.
+[ok]    theme-default - Default added theme - Default theme "neutral" is added.
+[ok]    theme-fonts - Theme font loading - Every named non-system font is loaded by an @font-face rule or a font service
+        URL that names it.
+[ok]    theme-global-rules - Cross-theme global CSS rules - No added themes write different rules for the same selector
+        outside their own scope.
+[info]  config - astryx.config.mjs - No astryx.config.mjs found - using defaults.
+[info]  implicit-integrations - Implicitly linked integrations - None - no installed dependency ships an
+        astryx.integration.* manifest.
+[info]  configured-integrations - Configured integrations - No integration is named in astryx.config.
+[info]  provider-identity - Integration provider identity - None - no loaded integration has a provider identity.
+[info]  integration-issues - Integration contributions - No integration is loaded, so there are no integration
+        contributions to check.
+[ok]    button-actions - Button actions - No Astryx button that does nothing when pressed (21 source files read).
+[ok]    core-props - Core props - No prop was found that a Core component does not take (1850 props read).
+[ok]    agent-docs - AI agent docs - Astryx agent docs section present in AGENTS.md.
+[ok]    peer-deps - @astryxdesign/core peer dependencies - All peer dependencies satisfied (@stylexjs/stylex, react,
+        react-dom).
+[info]  package-manager - Package manager - Detected package manager: npm.
+[info]  cli-command - CLI command - No loaded integration declares a cliCommand, so printed commands start with `npx
+        astryx`.
+[info]  newest-release - Newest release - Newest release unknown: no update check recorded here. Only a copy installed
+        for the computer checks, daily in the background after a command; a project's copy changes only when the project
+        upgrades it; a tool running its own copy picks its release.
+[warn]  cli-on-path - `astryx` on the search path - The first `astryx` on the search path,
+        C:\Users\rajpu\Downloads\collage project\frontend\node_modules\.bin\astryx.cmd, is not the Astryx CLI, so
+        `astryx` runs another program. Later on the search path: C:\Users\rajpu\AppData\Roaming\npm\astryx.cmd (CLI
+        0.7.18). - fix: Remove that program from the search path, or put the folder of the CLI installed for the
+        computer before it.
+[info]  computer-integrations - Integrations installed for this computer - No integration installed for this computer is
+        missing from this project.
+[ok]    authoring-docs - Authoring docs - All 20 authoring schemas are readable in `npx astryx docs
+        authoring/field-reference`.
+[ok]    cli-docs - CLI docs - All 104 CLI docs are readable: 84 in the `npx astryx docs cli` tree and 20 in `npx astryx
+        docs authoring/field-reference`.
+[ok]    docs-tree - Docs tree - The docs tree has 205 docs in 33 sections (14 at the top), each at one route.
+[ok]    docs-progressive-disclosure - Documentation navigation and size - 121 topics: every section index and section
+        fits in one 32 KB read.
+[ok]    built-astryx-usage - Built output uses Astryx - Read 0 source files and 12 built files: Astryx styles in
+        assets/index-DRrBe9YW.js, assets/index-pQkasL7U.css.
+[ok]    built-astryx-styles - Built output carries Core's component styles - Core's component styles are in
+        assets/index-pQkasL7U.css.
+[info]  built-astryx-purity - Source uses Astryx well - Not inspected: 0 source files under dist and no JSX read among
+        them, so components, icons and styles were not checked. A bundle or other build output is not source. - fix: Run
+        `npx astryx doctor --built <project folder>` on the folder that holds the page's source.
+
+summary
+pass: 26, warn: 1, fail: 0, info: 10
+
+No failures - but review the [warn] warnings above when you can.
+
+doctor_dist_exit=0
+
+=== RETEST npx astryx doctor --built src ===
+astryx doctor
+Each check: status, id, label, message, fix
+
+[ok]    node-version - Node.js version - Node v24.17.0 meets the minimum (>=22.13.0).
+[ok]    core-installed - @astryxdesign/core installed - @astryxdesign/core resolved (v0.7.18).
+[ok]    core-stylesheets - Core's component styles loaded - src\main.tsx loads @astryxdesign/core/astryx.css, Core's
+        component styles.
+[ok]    version-alignment - @astryxdesign/core <-> @astryxdesign/cli alignment - @astryxdesign/core v0.7.18 is in step
+        with @astryxdesign/cli v0.7.18.
+[ok]    themes - Theme packages - App themes come from the generated theme module, and every theme check passes.
+[ok]    theme-owners - Theme owners and built imports - 1 added theme resolve to built modules and stylesheets, every
+        built module loads, and every relative import of a package theme names a file its package ships.
+[ok]    theme-module - Generated theme module - astryx-themes.ts has the generated marker and exactly matches its
+        record.
+[ok]    theme-module-import - App imports the theme module - Project source imports astryx-themes.ts.
+[ok]    theme-stylesheet-imports - Built theme stylesheet imports - Every added built module import is paired with its
+        stylesheet import.
+[ok]    theme-local-builds - Local theme build freshness - No added local themes need a freshness check.
+[ok]    theme-setting-effects - Theme settings that show - No added local themes to check.
+[ok]    theme-private-variables - Private theme variables - No added theme input sets a private --_* variable directly.
+[ok]    theme-core-peers - Theme Core peer compatibility - Every added package theme accepts the installed
+        @astryxdesign/core version.
+[ok]    theme-default - Default added theme - Default theme "neutral" is added.
+[ok]    theme-fonts - Theme font loading - Every named non-system font is loaded by an @font-face rule or a font service
+        URL that names it.
+[ok]    theme-global-rules - Cross-theme global CSS rules - No added themes write different rules for the same selector
+        outside their own scope.
+[info]  config - astryx.config.mjs - No astryx.config.mjs found - using defaults.
+[info]  implicit-integrations - Implicitly linked integrations - None - no installed dependency ships an
+        astryx.integration.* manifest.
+[info]  configured-integrations - Configured integrations - No integration is named in astryx.config.
+[info]  provider-identity - Integration provider identity - None - no loaded integration has a provider identity.
+[info]  integration-issues - Integration contributions - No integration is loaded, so there are no integration
+        contributions to check.
+[ok]    button-actions - Button actions - No Astryx button that does nothing when pressed (21 source files read).
+[ok]    core-props - Core props - No prop was found that a Core component does not take (1850 props read).
+[ok]    agent-docs - AI agent docs - Astryx agent docs section present in AGENTS.md.
+[ok]    peer-deps - @astryxdesign/core peer dependencies - All peer dependencies satisfied (@stylexjs/stylex, react,
+        react-dom).
+[info]  package-manager - Package manager - Detected package manager: npm.
+[info]  cli-command - CLI command - No loaded integration declares a cliCommand, so printed commands start with `npx
+        astryx`.
+[info]  newest-release - Newest release - Newest release unknown: no update check recorded here. Only a copy installed
+        for the computer checks, daily in the background after a command; a project's copy changes only when the project
+        upgrades it; a tool running its own copy picks its release.
+[warn]  cli-on-path - `astryx` on the search path - The first `astryx` on the search path,
+        C:\Users\rajpu\Downloads\collage project\frontend\node_modules\.bin\astryx.cmd, is not the Astryx CLI, so
+        `astryx` runs another program. Later on the search path: C:\Users\rajpu\AppData\Roaming\npm\astryx.cmd (CLI
+        0.7.18). - fix: Remove that program from the search path, or put the folder of the CLI installed for the
+        computer before it.
+[info]  computer-integrations - Integrations installed for this computer - No integration installed for this computer is
+        missing from this project.
+[ok]    authoring-docs - Authoring docs - All 20 authoring schemas are readable in `npx astryx docs
+        authoring/field-reference`.
+[ok]    cli-docs - CLI docs - All 104 CLI docs are readable: 84 in the `npx astryx docs cli` tree and 20 in `npx astryx
+        docs authoring/field-reference`.
+[ok]    docs-tree - Docs tree - The docs tree has 205 docs in 33 sections (14 at the top), each at one route.
+[ok]    docs-progressive-disclosure - Documentation navigation and size - 121 topics: every section index and section
+        fits in one 32 KB read.
+[ok]    built-astryx-usage - Built output uses Astryx - Read 17 source files and 0 built files: 186 imports from
+        @astryxdesign/core in 13 files; 686 component uses.
+[ok]    built-astryx-styles - Built output carries Core's component styles - main.tsx imports
+        @astryxdesign/core/astryx.css, Core's component styles, so a build of it carries them.
+[ok]    built-astryx-purity - Source uses Astryx well - 14 source files with JSX: no raw element Astryx has a component
+        for, no hand-drawn or library icon, and no custom styling.
+
+summary
+pass: 27, warn: 1, fail: 0, info: 9
+
+No failures - but review the [warn] warnings above when you can.
+
+npx_doctor_src_exit=0

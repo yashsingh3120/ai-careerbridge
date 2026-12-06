@@ -1,13 +1,17 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
 import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { FileInput, type FileInputStatus } from '@astryxdesign/core/FileInput';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -18,6 +22,9 @@ import { FileText, Plus, Upload } from 'lucide-react';
 import { api, extractApiError, unwrapResults } from '@/api/client';
 import { useAuth } from '@/context/AuthContext';
 import type { Resume, Skill } from '@/types';
+
+const MAX_RESUME_BYTES = 5 * 1024 * 1024;
+const DEFAULT_RESUME_TITLE = 'MCA_2026_Resume';
 
 export function ResumeSkillsPage() {
   const { studentProfile, refreshMe } = useAuth();
@@ -32,10 +39,11 @@ export function ResumeSkillsPage() {
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null);
   const [proficiency, setProficiency] = useState<string | null>('INTERMEDIATE');
 
-  const [resumeTitle, setResumeTitle] = useState('MCA_2026_Resume');
+  const [resumeTitle, setResumeTitle] = useState(DEFAULT_RESUME_TITLE);
   const [resumeText, setResumeText] = useState('');
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [fileInputStatus, setFileInputStatus] = useState<FileInputStatus | undefined>(undefined);
 
   useEffect(() => {
     if (studentProfile) {
@@ -46,12 +54,23 @@ export function ResumeSkillsPage() {
     }
   }, [studentProfile]);
 
-  const { data: skills = [] } = useQuery({
+  const {
+    data: skills = [],
+    isError: skillsError,
+    error: skillsErrObj,
+    refetch: refetchSkills,
+  } = useQuery({
     queryKey: ['all-skills'],
     queryFn: async () => unwrapResults<Skill>((await api.get('/auth/skills/')).data),
   });
 
-  const { data: resumes = [], isLoading: loadingResumes } = useQuery({
+  const {
+    data: resumes = [],
+    isLoading: loadingResumes,
+    isError: resumesError,
+    error: resumesErrObj,
+    refetch: refetchResumes,
+  } = useQuery({
     queryKey: ['my-resumes'],
     queryFn: async () => unwrapResults<Resume>((await api.get('/resumes/')).data),
   });
@@ -88,8 +107,12 @@ export function ResumeSkillsPage() {
       setSelectedSkillId(null);
       toast({ body: 'Skill added to your profile.', uniqueID: 'skill-added' });
     },
-    onError: () => {
-      toast({ body: 'Skill already added or invalid.', uniqueID: 'skill-err' });
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Skill already added or invalid.'),
+        uniqueID: 'skill-err',
+      });
     },
   });
 
@@ -99,13 +122,20 @@ export function ResumeSkillsPage() {
       await refreshMe();
       toast({ body: 'Skill removed.', uniqueID: 'skill-rm' });
     },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to remove skill.'),
+        uniqueID: 'skill-rm-err',
+      });
+    },
   });
 
   const uploadResume = useMutation({
     mutationFn: async () => {
       setUploadError(null);
       const formData = new FormData();
-      formData.append('title', resumeTitle);
+      formData.append('title', resumeTitle.trim());
       formData.append('is_primary', 'true');
       if (resumeFile) {
         formData.append('file', resumeFile);
@@ -121,6 +151,8 @@ export function ResumeSkillsPage() {
       queryClient.invalidateQueries({ queryKey: ['my-resumes'] });
       setResumeText('');
       setResumeFile(null);
+      setFileInputStatus(undefined);
+      setUploadError(null);
       toast({
         body: 'Resume uploaded and parsed with PyMuPDF!',
         uniqueID: 'resume-up',
@@ -139,15 +171,59 @@ export function ResumeSkillsPage() {
       queryClient.invalidateQueries({ queryKey: ['my-resumes'] });
       toast({ body: 'Primary resume updated.', uniqueID: 'resume-prim' });
     },
+    onError: err => {
+      toast({
+        type: 'error',
+        body: extractApiError(err, 'Failed to update primary resume.'),
+        uniqueID: 'resume-prim-err',
+      });
+    },
   });
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] ?? null;
+  const handleFileChange = (files: File | File[] | null) => {
+    const file = Array.isArray(files) ? (files[0] ?? null) : files;
+    if (!file) {
+      setResumeFile(null);
+      setFileInputStatus(undefined);
+      return;
+    }
+
+    if (!file.name.toLowerCase().endsWith('.pdf') || file.size > MAX_RESUME_BYTES) {
+      setResumeFile(null);
+      setFileInputStatus({
+        type: 'error',
+        message: 'Only PDF files up to 5 MB are allowed.',
+      });
+      return;
+    }
+
+    setFileInputStatus(undefined);
+    setUploadError(null);
     setResumeFile(file);
-    if (file && !resumeTitle) {
-      setResumeTitle(file.name);
+    if (!resumeTitle.trim() || resumeTitle === DEFAULT_RESUME_TITLE) {
+      const suggested = file.name.replace(/\.pdf$/i, '').trim();
+      setResumeTitle(suggested || file.name);
     }
   };
+
+  const handleUploadSubmit = () => {
+    if (uploadResume.isPending) return;
+    if (!resumeTitle.trim()) {
+      setUploadError('Please provide a resume title.');
+      return;
+    }
+    if (!resumeFile && !resumeText.trim()) {
+      setUploadError('Select a PDF resume file or paste resume text before uploading.');
+      setFileInputStatus({
+        type: 'error',
+        message: 'Select a PDF file or paste text below.',
+      });
+      return;
+    }
+    uploadResume.mutate();
+  };
+
+  const studentSkills = studentProfile?.student_skills ?? [];
 
   return (
     <VStack gap={5}>
@@ -161,10 +237,10 @@ export function ResumeSkillsPage() {
         </Text>
       </VStack>
 
-      <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={5}>
+      <Grid columns={{ minWidth: 300, max: 2, repeat: 'fit' }} gap={5}>
         <Card padding={5}>
           <VStack gap={4}>
-            <HStack hAlign="between" vAlign="center">
+            <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
               <Heading level={4}>Academic &amp; Career Profile</Heading>
               {studentProfile && (
                 <Token
@@ -184,7 +260,7 @@ export function ResumeSkillsPage() {
                 description={`Submitted request — Roll: ${studentProfile.requested_roll_number || 'None'}, Dept: ${studentProfile.requested_department || 'None'}, Grad Year: ${studentProfile.requested_graduation_year ?? 'None'}. Eligibility stays locked until verified by an officer.`}
               />
             )}
-            <Grid columns={2} gap={3}>
+            <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
               <TextInput
                 label="Verified Roll Number"
                 value={studentProfile?.roll_number ?? 'PENDING'}
@@ -198,7 +274,7 @@ export function ResumeSkillsPage() {
                 isReadOnly
               />
             </Grid>
-            <Grid columns={2} gap={3}>
+            <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
               <NumberInput
                 label="Verified Graduation Year"
                 value={studentProfile?.graduation_year ?? 0}
@@ -228,17 +304,42 @@ export function ResumeSkillsPage() {
             <Divider />
 
             <Heading level={4}>My Technical Skills</Heading>
-            <HStack gap={2} wrap="wrap">
-              {(studentProfile?.student_skills ?? []).map(ss => (
-                <Token
-                  key={ss.id}
-                  label={`${ss.skill_name} (${ss.proficiency})`}
-                  onRemove={() => removeSkill.mutate(ss.id)}
-                />
-              ))}
-            </HStack>
+            {skillsError && (
+              <Banner
+                status="error"
+                role="alert"
+                title="Unable to load skills catalog"
+                description={extractApiError(skillsErrObj, 'Failed to fetch available skills.')}
+                endContent={
+                  <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchSkills()} />
+                }
+              />
+            )}
+            {studentSkills.length === 0 ? (
+              <EmptyState
+                isCompact
+                headingLevel={5}
+                title="No technical skills listed"
+                description="Add your core skills below to unlock accurate job eligibility and AI match scores."
+              />
+            ) : (
+              <HStack gap={2} wrap="wrap">
+                {studentSkills.map(ss => (
+                  <Token
+                    key={ss.id}
+                    label={`${ss.skill_name} (${ss.proficiency})`}
+                    isDisabled={removeSkill.isPending}
+                    onRemove={() => {
+                      if (!removeSkill.isPending) {
+                        removeSkill.mutate(ss.id);
+                      }
+                    }}
+                  />
+                ))}
+              </HStack>
+            )}
 
-            <Grid columns={2} gap={2}>
+            <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={2}>
               <Selector
                 label="Add Skill"
                 value={selectedSkillId}
@@ -264,7 +365,8 @@ export function ResumeSkillsPage() {
               label="Add Skill"
               icon={<Icon icon={Plus} size="sm" />}
               variant="secondary"
-              isDisabled={!selectedSkillId}
+              isLoading={addSkill.isPending}
+              isDisabled={!selectedSkillId || addSkill.isPending}
               onClick={() => addSkill.mutate()}
             />
           </VStack>
@@ -274,14 +376,39 @@ export function ResumeSkillsPage() {
           <VStack gap={4}>
             <Heading level={4}>Upload Resume (PDF Parsed via PyMuPDF)</Heading>
             {uploadError && (
-              <Banner status="error" title="Upload Validation Failed" description={uploadError} />
+              <Banner
+                status="error"
+                role="alert"
+                title="Upload Validation Failed"
+                description={uploadError}
+              />
             )}
             <TextInput label="Resume Title" value={resumeTitle} onChange={setResumeTitle} />
-            <input type="file" accept=".pdf" onChange={handleFileChange} />
+            <FileInput
+              label="Upload Resume PDF"
+              value={resumeFile}
+              onChange={handleFileChange}
+              mode="dropzone"
+              accept=".pdf"
+              maxSize={MAX_RESUME_BYTES}
+              isOptional
+              isLoading={uploadResume.isPending}
+              width="100%"
+              description="Drag and drop a PDF file here or click to browse (max 5 MB). Parsed automatically via PyMuPDF."
+              placeholder="Drop your PDF resume here, or click to select (.pdf, max 5 MB)"
+              status={fileInputStatus}
+              statusVariant="detached"
+            />
             <TextArea
               label="Or Paste Resume Text Directly"
               value={resumeText}
-              onChange={setResumeText}
+              onChange={value => {
+                setResumeText(value);
+                if (value.trim()) {
+                  setFileInputStatus(undefined);
+                  setUploadError(null);
+                }
+              }}
               rows={4}
               placeholder="Paste resume text if testing without a PDF file..."
             />
@@ -290,52 +417,78 @@ export function ResumeSkillsPage() {
               icon={<Icon icon={Upload} size="sm" />}
               variant="primary"
               isLoading={uploadResume.isPending}
-              onClick={() => uploadResume.mutate()}
+              isDisabled={uploadResume.isPending}
+              onClick={handleUploadSubmit}
             />
 
             <Divider />
 
             <Heading level={4}>Saved Resumes</Heading>
+            {resumesError && (
+              <Banner
+                status="error"
+                role="alert"
+                title="Unable to load resumes"
+                description={extractApiError(resumesErrObj, 'Failed to fetch saved resumes.')}
+                endContent={
+                  <Button
+                    label="Retry"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => refetchResumes()}
+                  />
+                }
+              />
+            )}
             <VStack gap={3}>
               {loadingResumes ? (
-                <Text type="supporting" color="secondary">
-                  Loading saved resumes...
-                </Text>
+                <Center padding={4}>
+                  <Spinner size="md" label="Loading saved resumes..." />
+                </Center>
               ) : resumes.length === 0 ? (
-                <Text type="supporting" color="secondary">
-                  No resumes uploaded yet.
-                </Text>
+                <EmptyState
+                  isCompact
+                  headingLevel={4}
+                  icon={<Icon icon={FileText} size="md" />}
+                  title="No resumes uploaded yet"
+                  description="Upload a PDF resume or paste resume text above to parse your profile."
+                />
               ) : (
                 resumes.map(res => (
-                <Card key={res.id} padding={3} variant="muted">
-                  <VStack gap={2}>
-                    <HStack hAlign="between" vAlign="center">
-                      <VStack gap={0}>
-                        <Text weight="semibold">{res.title}</Text>
-                        <Text type="supporting" color="secondary">
-                          ATS Score: {res.ats_score ?? 'Not analyzed yet'}
-                        </Text>
-                      </VStack>
-                      <HStack gap={2}>
-                        {res.is_primary ? (
-                          <Token label="Primary" size="sm" />
-                        ) : (
-                          <Button
-                            label="Set Primary"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => setPrimaryMutation.mutate(res.id)}
-                          />
-                        )}
+                  <Card key={res.id} padding={3} variant="muted">
+                    <VStack gap={2}>
+                      <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+                        <VStack gap={0}>
+                          <Text weight="semibold">{res.title}</Text>
+                          <Text type="supporting" color="secondary">
+                            ATS Score: {res.ats_score ?? 'Not analyzed yet'}
+                          </Text>
+                        </VStack>
+                        <HStack gap={2}>
+                          {res.is_primary ? (
+                            <Token label="Primary" size="sm" />
+                          ) : (
+                            <Button
+                              label="Set Primary"
+                              size="sm"
+                              variant="secondary"
+                              isLoading={
+                                setPrimaryMutation.isPending &&
+                                setPrimaryMutation.variables === res.id
+                              }
+                              isDisabled={setPrimaryMutation.isPending}
+                              onClick={() => setPrimaryMutation.mutate(res.id)}
+                            />
+                          )}
+                        </HStack>
                       </HStack>
-                    </HStack>
-                    {res.extracted_text && (
-                      <Text type="supporting" color="secondary" maxLines={3}>
-                        {res.extracted_text}
-                      </Text>
-                    )}
-                  </VStack>
-                </Card>
+                      {res.extracted_text && (
+                        <Text type="supporting" color="secondary" maxLines={3}>
+                          {res.extracted_text}
+                        </Text>
+                      )}
+                    </VStack>
+                  </Card>
                 ))
               )}
             </VStack>

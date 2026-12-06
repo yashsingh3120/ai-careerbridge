@@ -4,11 +4,14 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Dialog } from '@astryxdesign/core/Dialog';
+import { Center } from '@astryxdesign/core/Center';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -41,6 +44,7 @@ export function DrivesPage() {
     isLoading: loadingDrives,
     isError: drivesError,
     error: drivesErrObj,
+    refetch: refetchDrives,
   } = useQuery({
     queryKey: ['drives'],
     queryFn: async () => unwrapResults<PlacementDrive>((await api.get('/drives/')).data),
@@ -52,13 +56,18 @@ export function DrivesPage() {
     enabled: isOfficer,
   });
 
+  const closeDialog = () => {
+    if (createDrive.isPending) return;
+    setDialogOpen(false);
+  };
+
   const createDrive = useMutation({
     mutationFn: async () =>
       api.post('/drives/', {
-        title,
+        title: title.trim(),
         company: Number(companyId),
-        drive_date: driveDate,
-        registration_deadline: `${driveDate}T09:00:00Z`,
+        drive_date: driveDate.trim(),
+        registration_deadline: `${driveDate.trim()}T09:00:00Z`,
         venue,
         mode: mode || 'HYBRID',
         min_cgpa: minCgpa,
@@ -136,24 +145,57 @@ export function DrivesPage() {
       {drivesError && (
         <Banner
           status="error"
+          role="alert"
           title="Unable to load placement drives"
           description={extractApiError(drivesErrObj, 'Failed to fetch placement drives.')}
+          endContent={
+            <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchDrives()} />
+          }
         />
       )}
 
       <Card padding={4}>
         {loadingDrives ? (
-          <Text type="supporting" color="secondary">
-            Loading placement drives...
-          </Text>
+          <Center padding={6}>
+            <Spinner size="md" label="Loading placement drives..." />
+          </Center>
+        ) : drives.length === 0 ? (
+          <EmptyState
+            icon={<Icon icon={CalendarClock} size="lg" />}
+            title="No placement drives scheduled"
+            description={
+              isOfficer
+                ? 'Schedule a campus placement drive to notify eligible students.'
+                : 'No upcoming campus drives have been published yet.'
+            }
+            actions={
+              isOfficer ? (
+                <Button
+                  label="Schedule Drive"
+                  variant="primary"
+                  icon={<Icon icon={Plus} size="sm" />}
+                  onClick={() => setDialogOpen(true)}
+                />
+              ) : undefined
+            }
+          />
         ) : (
           <Table<PlacementDrive> data={drives} columns={columns} idKey="id" isStriped hasHover />
         )}
       </Card>
 
-      <Dialog isOpen={dialogOpen} onOpenChange={setDialogOpen} width={520} purpose="form">
+      <Dialog
+        isOpen={dialogOpen}
+        onOpenChange={open => !open && closeDialog()}
+        width={520}
+        purpose="form"
+      >
+        <DialogHeader
+          title="Schedule Placement Drive"
+          onOpenChange={open => !open && closeDialog()}
+          hasDivider
+        />
         <VStack gap={4} padding={4}>
-          <Heading level={3}>Schedule Placement Drive</Heading>
           <TextInput label="Drive Title" value={title} onChange={setTitle} isRequired />
           <Selector
             label="Company"
@@ -162,7 +204,7 @@ export function DrivesPage() {
             hasClear
             options={companies.map(c => ({ value: String(c.id), label: c.name }))}
           />
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Drive Date (YYYY-MM-DD)" value={driveDate} onChange={setDriveDate} />
             <Selector
               label="Mode"
@@ -176,7 +218,7 @@ export function DrivesPage() {
               ]}
             />
           </Grid>
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Venue / Platform" value={venue} onChange={setVenue} />
             <NumberInput
               label="Minimum CGPA"
@@ -188,12 +230,18 @@ export function DrivesPage() {
             />
           </Grid>
           <TextArea label="Description" value={description} onChange={setDescription} rows={3} />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setDialogOpen(false)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={createDrive.isPending}
+              onClick={closeDialog}
+            />
             <Button
               label="Publish Drive"
               variant="primary"
               isLoading={createDrive.isPending}
+              isDisabled={!title.trim() || !companyId || !driveDate.trim() || createDrive.isPending}
               onClick={() => createDrive.mutate()}
             />
           </HStack>

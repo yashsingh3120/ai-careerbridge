@@ -4,10 +4,13 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Dialog } from '@astryxdesign/core/Dialog';
+import { Center } from '@astryxdesign/core/Center';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -21,7 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import type { Company } from '@/types';
 
 export function CompaniesPage() {
-  const { user, recruiterProfile } = useAuth();
+  const { user, recruiterProfile, refreshMe } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
   const canManage =
@@ -30,7 +33,7 @@ export function CompaniesPage() {
     (user?.role === 'RECRUITER' && !recruiterProfile?.company);
 
   const [search, setSearch] = useState('');
-  const [tierFilter, setTierFilter] = useState<string | null>('');
+  const [tierFilter, setTierFilter] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const [name, setName] = useState('');
@@ -45,6 +48,7 @@ export function CompaniesPage() {
     isLoading: loadingCompanies,
     isError: companiesError,
     error: companiesErrObj,
+    refetch: refetchCompanies,
   } = useQuery({
     queryKey: ['companies', search, tierFilter],
     queryFn: async () => {
@@ -55,18 +59,24 @@ export function CompaniesPage() {
     },
   });
 
+  const closeDialog = () => {
+    if (createMutation.isPending) return;
+    setDialogOpen(false);
+  };
+
   const createMutation = useMutation({
     mutationFn: async () =>
       api.post('/companies/', {
-        name,
+        name: name.trim(),
         industry,
         location,
         website,
         tier: tier || 'TIER_2',
         description,
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       queryClient.invalidateQueries({ queryKey: ['companies'] });
+      await refreshMe();
       setDialogOpen(false);
       setName('');
       setDescription('');
@@ -98,6 +108,8 @@ export function CompaniesPage() {
       renderCell: row => <Badge label={row.open_jobs_count} />,
     },
   ];
+
+  const hasFilters = Boolean(search || tierFilter);
 
   return (
     <VStack gap={5}>
@@ -147,30 +159,72 @@ export function CompaniesPage() {
       {companiesError && (
         <Banner
           status="error"
+          role="alert"
           title="Unable to load companies"
           description={extractApiError(companiesErrObj, 'Failed to fetch partner companies.')}
+          endContent={
+            <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchCompanies()} />
+          }
         />
       )}
 
       <Card padding={4}>
         {loadingCompanies ? (
-          <Text type="supporting" color="secondary">
-            Loading companies...
-          </Text>
+          <Center padding={6}>
+            <Spinner size="md" label="Loading companies..." />
+          </Center>
+        ) : companies.length === 0 ? (
+          <EmptyState
+            icon={<Icon icon={Building2} size="lg" />}
+            title="No partner companies found"
+            description={
+              hasFilters
+                ? 'Try clearing your search or tier filter.'
+                : 'Register a campus hiring partner to begin posting roles.'
+            }
+            actions={
+              hasFilters ? (
+                <Button
+                  label="Clear Filters"
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setTierFilter(null);
+                  }}
+                />
+              ) : canManage ? (
+                <Button
+                  label="Add Company"
+                  variant="primary"
+                  icon={<Icon icon={Plus} size="sm" />}
+                  onClick={() => setDialogOpen(true)}
+                />
+              ) : undefined
+            }
+          />
         ) : (
           <Table<Company> data={companies} columns={columns} idKey="id" isStriped hasHover />
         )}
       </Card>
 
-      <Dialog isOpen={dialogOpen} onOpenChange={setDialogOpen} width={520} purpose="form">
+      <Dialog
+        isOpen={dialogOpen}
+        onOpenChange={open => !open && closeDialog()}
+        width={520}
+        purpose="form"
+      >
+        <DialogHeader
+          title="Register Hiring Partner"
+          onOpenChange={open => !open && closeDialog()}
+          hasDivider
+        />
         <VStack gap={4} padding={4}>
-          <Heading level={3}>Register Hiring Partner</Heading>
           <TextInput label="Company Name" value={name} onChange={setName} isRequired />
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Industry" value={industry} onChange={setIndustry} />
             <TextInput label="Location" value={location} onChange={setLocation} />
           </Grid>
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Website" value={website} onChange={setWebsite} placeholder="https://..." />
             <Selector
               label="Tier"
@@ -190,12 +244,18 @@ export function CompaniesPage() {
             onChange={setDescription}
             rows={3}
           />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setDialogOpen(false)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={createMutation.isPending}
+              onClick={closeDialog}
+            />
             <Button
               label="Save Company"
               variant="primary"
               isLoading={createMutation.isPending}
+              isDisabled={!name.trim() || createMutation.isPending}
               onClick={() => createMutation.mutate()}
             />
           </HStack>

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Center } from '@astryxdesign/core/Center';
-import { Text } from '@astryxdesign/core/Text';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { Theme } from '@astryxdesign/core/theme';
 import { defaultThemeSlug, themes } from '../astryx-themes';
 import { AppLayout } from '@/components/AppLayout';
@@ -53,8 +53,8 @@ function ProtectedRoutes({
 
   if (isLoading) {
     return (
-      <Center padding={10}>
-        <Text type="body">Loading AI CareerBridge workspace...</Text>
+      <Center minHeight="100dvh" padding={10}>
+        <Spinner size="lg" label="Loading AI CareerBridge workspace..." />
       </Center>
     );
   }
@@ -105,7 +105,11 @@ function ProtectedRoutes({
 function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
   if (isLoading) {
-    return null;
+    return (
+      <Center minHeight="100dvh" padding={10}>
+        <Spinner size="lg" label="Checking session..." />
+      </Center>
+    );
   }
   if (user) {
     return <Navigate to="/" replace />;

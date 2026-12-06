@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
@@ -28,7 +31,7 @@ export function JobsPage() {
   const canPost = user?.role !== 'STUDENT';
 
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<string | null>('');
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [coverNote, setCoverNote] = useState('');
   const [selectedResumeId, setSelectedResumeId] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function JobsPage() {
     isLoading: loadingJobs,
     isError: jobsError,
     error: jobsErrObj,
+    refetch: refetchJobs,
   } = useQuery({
     queryKey: ['jobs', search, typeFilter],
     queryFn: async () => {
@@ -78,6 +82,25 @@ export function JobsPage() {
     enabled: canPost,
   });
 
+  const openApplyDialog = (job: Job) => {
+    const primary = resumes.find(r => r.is_primary) ?? resumes[0] ?? null;
+    setSelectedResumeId(primary ? String(primary.id) : null);
+    setCoverNote('');
+    setSelectedJob(job);
+  };
+
+  const closeApplyDialog = () => {
+    if (applyMutation.isPending) return;
+    setSelectedJob(null);
+    setCoverNote('');
+    setSelectedResumeId(null);
+  };
+
+  const closeCreateDialog = () => {
+    if (createJobMutation.isPending) return;
+    setCreateOpen(false);
+  };
+
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!selectedJob) return;
@@ -92,6 +115,7 @@ export function JobsPage() {
       queryClient.invalidateQueries({ queryKey: ['applications'] });
       setSelectedJob(null);
       setCoverNote('');
+      setSelectedResumeId(null);
       toast({ body: 'Application submitted successfully!', uniqueID: 'job-applied' });
     },
     onError: (err: unknown) => {
@@ -107,7 +131,7 @@ export function JobsPage() {
     mutationFn: async () =>
       api.post('/jobs/', {
         company: isRecruiter ? recruiterProfile?.company ?? undefined : companyId ? Number(companyId) : undefined,
-        title,
+        title: title.trim(),
         job_type: jobType || 'FULL_TIME',
         location,
         ctc_lpa: ctcLpa,
@@ -136,6 +160,8 @@ export function JobsPage() {
     },
   });
 
+  const hasFilters = Boolean(search || typeFilter);
+
   return (
     <VStack gap={5}>
       <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
@@ -162,7 +188,7 @@ export function JobsPage() {
         <Banner
           status="warning"
           title="Pending Verification — Placement Cell Review Required"
-          description="Your academic records (department, roll number, graduation year, CGPA) must be verified by the Placement Cell before you are eligible to apply for campus jobs."
+          description={`Submitted request — Roll: ${studentProfile.requested_roll_number || 'None'}, Dept: ${studentProfile.requested_department || 'None'}, Grad Year: ${studentProfile.requested_graduation_year ?? 'None'}. Your academic records (department, roll number, graduation year, CGPA) must be verified by the Placement Cell before you are eligible to apply for campus jobs.`}
         />
       )}
 
@@ -192,85 +218,114 @@ export function JobsPage() {
       {jobsError && (
         <Banner
           status="error"
+          role="alert"
           title="Unable to load jobs"
           description={extractApiError(jobsErrObj, 'Failed to fetch open jobs.')}
+          endContent={
+            <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchJobs()} />
+          }
         />
       )}
 
       {loadingJobs ? (
-        <Text type="supporting" color="secondary">
-          Loading job openings...
-        </Text>
-      ) : (
-        <Grid columns={{ minWidth: 340, max: 2, repeat: 'fit' }} gap={4}>
-        {jobs.map(job => (
-          <Card key={job.id} padding={5}>
-            <VStack gap={3}>
-              <HStack hAlign="between" vAlign="start" gap={2}>
-                <VStack gap={1}>
-                  <Heading level={4}>{job.title}</Heading>
-                  <Text type="supporting" color="secondary">
-                    {job.company_name} · {job.location}
-                  </Text>
-                </VStack>
-                <Token label={`₹${job.ctc_lpa} LPA`} size="sm" />
-              </HStack>
-
-              <Text type="body">{job.description}</Text>
-
-              <HStack gap={1} wrap="wrap">
-                <Token label={job.job_type.replace('_', ' ')} size="sm" />
-                <Token label={`Min CGPA ${job.min_cgpa}`} size="sm" />
-                {job.requirements.map(req => (
-                  <Token key={req.id} label={req.skill_name} size="sm" />
-                ))}
-              </HStack>
-
-              {isStudent && job.eligibility && (
-                <Banner
-                  status={job.eligibility.is_eligible ? 'success' : 'warning'}
-                  title={
-                    job.eligibility.is_eligible
-                      ? `Eligible · ${job.eligibility.match_score}% Skill Match`
-                      : 'Eligibility Check'
-                  }
-                  description={
-                    job.eligibility.is_eligible
-                      ? `Matched: ${job.eligibility.matched_skills.join(', ') || 'Academic criteria met'}`
-                      : job.eligibility.reasons.join(' ')
-                  }
+        <Center padding={8}>
+          <Spinner size="lg" label="Loading job openings..." />
+        </Center>
+      ) : jobs.length === 0 ? (
+        <Card padding={6}>
+          <EmptyState
+            icon={<Icon icon={Briefcase} size="lg" />}
+            title="No matching job openings"
+            description={
+              hasFilters
+                ? 'Try adjusting or clearing your search and job type filters.'
+                : 'No open campus roles are available right now.'
+            }
+            actions={
+              hasFilters ? (
+                <Button
+                  label="Clear Filters"
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setTypeFilter(null);
+                  }}
                 />
-              )}
+              ) : undefined
+            }
+          />
+        </Card>
+      ) : (
+        <Grid columns={{ minWidth: 280, max: 2, repeat: 'fit' }} gap={4}>
+          {jobs.map(job => (
+            <Card key={job.id} padding={5}>
+              <VStack gap={3}>
+                <HStack hAlign="between" vAlign="start" wrap="wrap" gap={2}>
+                  <VStack gap={1}>
+                    <Heading level={4}>{job.title}</Heading>
+                    <Text type="supporting" color="secondary">
+                      {job.company_name} · {job.location}
+                    </Text>
+                  </VStack>
+                  <Token label={`₹${job.ctc_lpa} LPA`} size="sm" />
+                </HStack>
 
-              <HStack hAlign="between" vAlign="center">
-                <Text type="supporting" color="secondary">
-                  {job.openings} openings · {job.applications_count} applicants
-                </Text>
-                {isStudent && (
-                  <Button
-                    label={job.has_applied ? 'Applied' : 'Apply Now'}
-                    variant={job.has_applied ? 'secondary' : 'primary'}
-                    size="sm"
-                    isDisabled={job.has_applied || !job.eligibility?.is_eligible}
-                    onClick={() => setSelectedJob(job)}
+                <Text type="body">{job.description}</Text>
+
+                <HStack gap={1} wrap="wrap">
+                  <Token label={job.job_type.replace('_', ' ')} size="sm" />
+                  <Token label={`Min CGPA ${job.min_cgpa}`} size="sm" />
+                  {job.requirements.map(req => (
+                    <Token key={req.id} label={req.skill_name} size="sm" />
+                  ))}
+                </HStack>
+
+                {isStudent && job.eligibility && (
+                  <Banner
+                    status={job.eligibility.is_eligible ? 'success' : 'warning'}
+                    title={
+                      job.eligibility.is_eligible
+                        ? `Eligible · ${job.eligibility.match_score}% Skill Match`
+                        : 'Eligibility Check'
+                    }
+                    description={
+                      job.eligibility.is_eligible
+                        ? `Matched: ${job.eligibility.matched_skills.join(', ') || 'Academic criteria met'}`
+                        : job.eligibility.reasons.join(' ')
+                    }
                   />
                 )}
-              </HStack>
-            </VStack>
-          </Card>
-        ))}
+
+                <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
+                  <Text type="supporting" color="secondary">
+                    {job.openings} openings · {job.applications_count} applicants
+                  </Text>
+                  {isStudent && (
+                    <Button
+                      label={job.has_applied ? 'Applied' : 'Apply Now'}
+                      variant={job.has_applied ? 'secondary' : 'primary'}
+                      size="sm"
+                      isDisabled={job.has_applied || !job.eligibility?.is_eligible}
+                      onClick={() => openApplyDialog(job)}
+                    />
+                  )}
+                </HStack>
+              </VStack>
+            </Card>
+          ))}
         </Grid>
       )}
 
       <Dialog
         isOpen={Boolean(selectedJob)}
-        onOpenChange={open => !open && setSelectedJob(null)}
+        onOpenChange={open => !open && closeApplyDialog()}
         width={480}
         purpose="form"
       >
         <DialogHeader
           title={selectedJob ? `Apply: ${selectedJob.title}` : 'Apply'}
-          onOpenChange={open => !open && setSelectedJob(null)}
+          onOpenChange={open => !open && closeApplyDialog()}
+          hasDivider
         />
         <VStack gap={4} padding={4}>
           <Text type="supporting" color="secondary">
@@ -295,23 +350,38 @@ export function JobsPage() {
             placeholder="Highlight relevant MCA projects or internships..."
             rows={3}
           />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setSelectedJob(null)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={applyMutation.isPending}
+              onClick={closeApplyDialog}
+            />
             <Button
               label="Submit Application"
               variant="primary"
               isLoading={applyMutation.isPending}
+              isDisabled={applyMutation.isPending}
               onClick={() => applyMutation.mutate()}
             />
           </HStack>
         </VStack>
       </Dialog>
 
-      <Dialog isOpen={createOpen} onOpenChange={setCreateOpen} width={540} purpose="form">
-        <DialogHeader title="Publish New Job Posting" onOpenChange={setCreateOpen} />
+      <Dialog
+        isOpen={createOpen}
+        onOpenChange={open => !open && closeCreateDialog()}
+        width={540}
+        purpose="form"
+      >
+        <DialogHeader
+          title="Publish New Job Posting"
+          onOpenChange={open => !open && closeCreateDialog()}
+          hasDivider
+        />
         <VStack gap={3} padding={4}>
           <TextInput label="Job Title" value={title} onChange={setTitle} isRequired />
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             {isRecruiter ? (
               <TextInput
                 label="Company"
@@ -340,7 +410,7 @@ export function JobsPage() {
               ]}
             />
           </Grid>
-          <Grid columns={3} gap={3}>
+          <Grid columns={{ minWidth: 140, max: 3, repeat: 'fit' }} gap={3}>
             <NumberInput label="CTC (LPA)" value={ctcLpa} onChange={setCtcLpa} min={1} max={100} />
             <NumberInput
               label="Min CGPA"
@@ -352,7 +422,7 @@ export function JobsPage() {
             />
             <NumberInput label="Openings" value={openings} onChange={setOpenings} min={1} max={200} />
           </Grid>
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput label="Location" value={location} onChange={setLocation} />
             <Selector
               label="Primary Required Skill"
@@ -363,12 +433,18 @@ export function JobsPage() {
             />
           </Grid>
           <TextArea label="Role Description" value={description} onChange={setDescription} rows={3} />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setCreateOpen(false)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={createJobMutation.isPending}
+              onClick={closeCreateDialog}
+            />
             <Button
               label="Publish Job"
               variant="primary"
               isLoading={createJobMutation.isPending}
+              isDisabled={!title.trim() || (!isRecruiter && !companyId) || createJobMutation.isPending}
               onClick={() => createJobMutation.mutate()}
             />
           </HStack>

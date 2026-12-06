@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
+import { Center } from '@astryxdesign/core/Center';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
@@ -36,7 +39,7 @@ export function ApplicationsPage() {
   const toast = useToast();
   const canReview = user?.role !== 'STUDENT';
 
-  const [statusFilter, setStatusFilter] = useState<string | null>('');
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [reviewApp, setReviewApp] = useState<Application | null>(null);
   const [nextStatus, setNextStatus] = useState<string | null>('SHORTLISTED');
   const [reviewerNotes, setReviewerNotes] = useState('');
@@ -54,6 +57,7 @@ export function ApplicationsPage() {
     isLoading: loadingApps,
     isError: appsError,
     error: appsErrObj,
+    refetch: refetchApps,
   } = useQuery({
     queryKey: ['applications', statusFilter],
     queryFn: async () => {
@@ -62,7 +66,13 @@ export function ApplicationsPage() {
     },
   });
 
-  const { data: interviews = [] } = useQuery({
+  const {
+    data: interviews = [],
+    isLoading: loadingInterviews,
+    isError: interviewsError,
+    error: interviewsErrObj,
+    refetch: refetchInterviews,
+  } = useQuery({
     queryKey: ['interviews'],
     queryFn: async () => unwrapResults<Interview>((await api.get('/interviews/')).data),
   });
@@ -108,13 +118,14 @@ export function ApplicationsPage() {
   const scheduleInterviewMutation = useMutation({
     mutationFn: async () => {
       if (!scheduleApp) return;
+      const cleanScheduledAt = scheduledAt.trim();
       return api.post('/interviews/', {
         application: scheduleApp.id,
         round_type: roundType || 'TECHNICAL_1',
-        scheduled_at: scheduledAt.length === 16 ? `${scheduledAt}:00Z` : scheduledAt,
+        scheduled_at: cleanScheduledAt.length === 16 ? `${cleanScheduledAt}:00Z` : cleanScheduledAt,
         duration_minutes: duration,
-        meeting_link_or_venue: venueOrLink,
-        interviewer_name: interviewer,
+        meeting_link_or_venue: venueOrLink.trim(),
+        interviewer_name: interviewer.trim(),
       });
     },
     onSuccess: () => {
@@ -132,6 +143,16 @@ export function ApplicationsPage() {
       });
     },
   });
+
+  const closeReviewDialog = () => {
+    if (updateStatusMutation.isPending) return;
+    setReviewApp(null);
+  };
+
+  const closeScheduleDialog = () => {
+    if (scheduleInterviewMutation.isPending) return;
+    setScheduleApp(null);
+  };
 
   const appColumns: TableColumn<Application>[] = [
     { key: 'student_name', header: 'Candidate', width: proportional(1.3) },
@@ -189,6 +210,8 @@ export function ApplicationsPage() {
                   label="Withdraw"
                   size="sm"
                   variant="ghost"
+                  isLoading={withdrawMutation.isPending && withdrawMutation.variables === row.id}
+                  isDisabled={withdrawMutation.isPending}
                   onClick={() => withdrawMutation.mutate(row.id)}
                 />
               ) : (
@@ -241,15 +264,19 @@ export function ApplicationsPage() {
           onChange={setStatusFilter}
           hasClear
           options={STATUS_OPTIONS}
-          width={220}
+          width={240}
         />
       </HStack>
 
       {appsError && (
         <Banner
           status="error"
+          role="alert"
           title="Unable to load applications"
           description={extractApiError(appsErrObj, 'Failed to fetch applications.')}
+          endContent={
+            <Button label="Retry" variant="ghost" size="sm" onClick={() => refetchApps()} />
+          }
         />
       )}
 
@@ -257,9 +284,31 @@ export function ApplicationsPage() {
         <VStack gap={3}>
           <Heading level={4}>Applications Pipeline</Heading>
           {loadingApps ? (
-            <Text type="supporting" color="secondary">
-              Loading applications...
-            </Text>
+            <Center padding={5}>
+              <Spinner size="md" label="Loading applications..." />
+            </Center>
+          ) : applications.length === 0 ? (
+            <EmptyState
+              isCompact
+              headingLevel={4}
+              icon={<Icon icon={UserCheck} size="md" />}
+              title="No applications found"
+              description={
+                statusFilter
+                  ? 'No applications match the selected status.'
+                  : 'Applications will appear here once submitted.'
+              }
+              actions={
+                statusFilter ? (
+                  <Button
+                    label="Clear Filter"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setStatusFilter(null)}
+                  />
+                ) : undefined
+              }
+            />
           ) : (
             <Table<Application> data={applications} columns={appColumns} idKey="id" isStriped hasHover />
           )}
@@ -272,19 +321,49 @@ export function ApplicationsPage() {
             <Icon icon={Calendar} size="sm" />
             <Heading level={4}>Interview Schedule</Heading>
           </HStack>
-          <Table<Interview> data={interviews} columns={interviewColumns} idKey="id" isStriped />
+          {interviewsError ? (
+            <Banner
+              status="error"
+              role="alert"
+              title="Unable to load interviews"
+              description={extractApiError(interviewsErrObj, 'Failed to fetch interview schedule.')}
+              endContent={
+                <Button
+                  label="Retry"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => refetchInterviews()}
+                />
+              }
+            />
+          ) : loadingInterviews ? (
+            <Center padding={5}>
+              <Spinner size="md" label="Loading interviews..." />
+            </Center>
+          ) : interviews.length === 0 ? (
+            <EmptyState
+              isCompact
+              headingLevel={4}
+              icon={<Icon icon={Calendar} size="md" />}
+              title="No interviews scheduled"
+              description="Scheduled interview rounds will appear here."
+            />
+          ) : (
+            <Table<Interview> data={interviews} columns={interviewColumns} idKey="id" isStriped />
+          )}
         </VStack>
       </Card>
 
       <Dialog
         isOpen={Boolean(reviewApp)}
-        onOpenChange={open => !open && setReviewApp(null)}
+        onOpenChange={open => !open && closeReviewDialog()}
         width={460}
         purpose="form"
       >
         <DialogHeader
           title={reviewApp ? `Update: ${reviewApp.student_name}` : 'Update Status'}
-          onOpenChange={open => !open && setReviewApp(null)}
+          onOpenChange={open => !open && closeReviewDialog()}
+          hasDivider
         />
         <VStack gap={4} padding={4}>
           <Selector
@@ -300,12 +379,18 @@ export function ApplicationsPage() {
             onChange={setReviewerNotes}
             rows={3}
           />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setReviewApp(null)} />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={updateStatusMutation.isPending}
+              onClick={closeReviewDialog}
+            />
             <Button
               label="Save Status"
               variant="primary"
               isLoading={updateStatusMutation.isPending}
+              isDisabled={!nextStatus || updateStatusMutation.isPending}
               onClick={() => updateStatusMutation.mutate()}
             />
           </HStack>
@@ -314,13 +399,14 @@ export function ApplicationsPage() {
 
       <Dialog
         isOpen={Boolean(scheduleApp)}
-        onOpenChange={open => !open && setScheduleApp(null)}
+        onOpenChange={open => !open && closeScheduleDialog()}
         width={480}
         purpose="form"
       >
         <DialogHeader
           title={scheduleApp ? `Schedule Interview: ${scheduleApp.student_name}` : 'Schedule Interview'}
-          onOpenChange={open => !open && setScheduleApp(null)}
+          onOpenChange={open => !open && closeScheduleDialog()}
+          hasDivider
         />
         <VStack gap={3} padding={4}>
           <Selector
@@ -336,12 +422,13 @@ export function ApplicationsPage() {
               { value: 'HR', label: 'HR Round' },
             ]}
           />
-          <Grid columns={2} gap={3}>
+          <Grid columns={{ minWidth: 180, max: 2, repeat: 'fit' }} gap={3}>
             <TextInput
               label="Date & Time (ISO)"
               value={scheduledAt}
               onChange={setScheduledAt}
               placeholder="2026-12-12T10:30"
+              isRequired
             />
             <NumberInput
               label="Duration (mins)"
@@ -351,14 +438,35 @@ export function ApplicationsPage() {
               max={180}
             />
           </Grid>
-          <TextInput label="Meeting Link or Venue" value={venueOrLink} onChange={setVenueOrLink} />
-          <TextInput label="Interviewer Name" value={interviewer} onChange={setInterviewer} />
-          <HStack hAlign="end" gap={2}>
-            <Button label="Cancel" variant="secondary" onClick={() => setScheduleApp(null)} />
+          <TextInput
+            label="Meeting Link or Venue"
+            value={venueOrLink}
+            onChange={setVenueOrLink}
+            isRequired
+          />
+          <TextInput
+            label="Interviewer Name"
+            value={interviewer}
+            onChange={setInterviewer}
+            isRequired
+          />
+          <HStack hAlign="end" gap={2} wrap="wrap">
+            <Button
+              label="Cancel"
+              variant="secondary"
+              isDisabled={scheduleInterviewMutation.isPending}
+              onClick={closeScheduleDialog}
+            />
             <Button
               label="Schedule Interview"
               variant="primary"
               isLoading={scheduleInterviewMutation.isPending}
+              isDisabled={
+                !scheduledAt.trim() ||
+                !venueOrLink.trim() ||
+                !interviewer.trim() ||
+                scheduleInterviewMutation.isPending
+              }
               onClick={() => scheduleInterviewMutation.mutate()}
             />
           </HStack>
